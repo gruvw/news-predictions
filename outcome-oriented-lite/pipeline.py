@@ -111,33 +111,42 @@ def search(client, usage, **query):
     return result
 
 
-def cached_article(client, usage, hit):
+def cached_article(client, usage, hit, *, rejections=None):
     article_id = hit["id"]
     path = article_path(article_id)
     if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))
-    from httpx import TransportError
-    from impresso.util.error import ImpressoError
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record is not None and "rejection_reason" not in record:
+            return record
+        reason = record["rejection_reason"] if record is not None else "cached rejection (reason unavailable)"
+    else:
+        from httpx import TransportError
+        from impresso.util.error import ImpressoError
 
-    try:
-        article = article_from_hit(client, usage, hit)
-    except ImpressoError as error:
-        if error.error.status not in (404, 503):
-            raise
-        print(f"Skipping {article_id}: Impresso returned HTTP {error.error.status}", flush=True)
-        return None
-    except (json.JSONDecodeError, TransportError):
-        print(f"Skipping {article_id}: Impresso did not return a readable article response", flush=True)
-        return None
-    save_article(article_id, article)
-    return article
+        try:
+            article, reason = article_from_hit(client, usage, hit)
+        except ImpressoError as error:
+            if error.error.status not in (404, 503):
+                raise
+            reason = f"Impresso HTTP {error.error.status}"
+            print(f"Skipping {article_id}: {reason}", flush=True)
+        except (json.JSONDecodeError, TransportError):
+            reason = "unreadable article response"
+            print(f"Skipping {article_id}: {reason}", flush=True)
+        else:
+            save_article(article_id, article if reason is None else {"rejection_reason": reason})
+            if reason is None:
+                return article
+    if rejections is not None:
+        rejections[reason] += 1
+    return None
 
 
 def article_from_hit(client, usage, hit):
     info = hit.get("text") or {}
     meta = hit.get("meta") or {}
     if info.get("itemType") not in (None, "ar", "article"):
-        return None
+        return None, "ineligible item type"
     if not (info.get("content") and info.get("itemType") and meta.get("date")):
         print(f"Downloading {hit['id']}", flush=True)
         item = client.content_items.get(hit["id"])
@@ -147,9 +156,14 @@ def article_from_hit(client, usage, hit):
         meta = hit.get("meta") or {}
     text = info.get("content") or ""
     publication_date = meta.get("date")
-    if (info.get("itemType") not in ("ar", "article") or not publication_date
-            or not text.strip() or "[REDACTED]" in text):
-        return None
+    if info.get("itemType") not in ("ar", "article"):
+        return None, "ineligible item type"
+    if not publication_date:
+        return None, "missing publication date"
+    if not text.strip():
+        return None, "empty OCR"
+    if "[REDACTED]" in text:
+        return None, "redacted OCR"
     return {
         "article_id": hit["id"],
         "publication_date": publication_date[:10],
@@ -157,7 +171,7 @@ def article_from_hit(client, usage, hit):
         "language": info.get("originalLangCode") or info.get("langCode"),
         "title": info.get("title"),
         "text": text,
-    }
+    }, None
 
 
 def object_schema(**properties):
