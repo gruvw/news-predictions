@@ -15,9 +15,9 @@ logger = logging.getLogger(__name__)
 SEARCH_LIMIT = 10
 ARTICLES_PER_PREDICTION = 2
 FIELDS = (
-    "source_article_id", "prediction_date", "prediction_quote", "prediction_resolution",
-    "uncertainty", "outcome", "outcome_date", "outcome_article_id", "outcome_quote",
-    "outcome_resolution",
+    "source_article_id", "prediction_date", "prediction_quote", "statement", "category",
+    "confidence", "verifiable", "outcome", "outcome_date", "outcome_article_id",
+    "outcome_quote", "outcome_resolution",
 )
 
 PROMPT = """Answer the prediction's yes/no question using only the supplied later newspaper
@@ -27,6 +27,8 @@ provides evidence that settles the question. Return null for missing, incomplete
 conflicting or inconclusive evidence. A repeated forecast or a failure to mention the
 event does not settle a question. A no requires affirmative evidence against the claim,
 including any deadline it specified. Use no outside knowledge.
+When the claim only applies under a condition, first establish that the condition was met.
+Return null if the condition was unmet or if the evidence leaves it uncertain.
 
 Select one article that supports the answer. Copy its article ID and a short contiguous
 outcome_quote verbatim, preserving OCR. Write outcome_resolution as a standalone English
@@ -136,6 +138,11 @@ def main():
             })
             if result is not None:
                 row = {**prediction, **result}
+                if "statement" not in prediction:
+                    confidence = prediction["uncertainty"]
+                    row.update(statement=prediction["prediction_resolution"], category=None,
+                               confidence=None if confidence == "unclear" else confidence,
+                               verifiable=None)
                 writer.writerow({field: row[field] for field in FIELDS})
             statuses[status] += 1
             logger.info("%s %s in %.1f s", progress, status.replace("_", " "),
