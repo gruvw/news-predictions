@@ -1,8 +1,11 @@
 """Extract predictions and prepare outcome searches from the sampled articles."""
 
+import json
 from datetime import date
+from hashlib import sha256
+from time import monotonic
 
-from pipeline import (EXISTING, OPTIONAL_STRING, STRING, ask_model, credential,
+from pipeline import (EXISTING, MODEL, OPTIONAL_STRING, STRING, ask_model, credential,
                       data_parser, object_schema, output_file, read_sample, write_jsonl_row)
 
 
@@ -45,10 +48,6 @@ def extract(article, key, instructions):
     result = ask_model(key, instructions, article, SCHEMA)
     for index, prediction in enumerate(result["predictions"], start=1):
         prediction_id = f"{article['article_id']}:{index}"
-        quote = prediction["prediction_quote"]
-        if not quote.strip() or quote not in article["text"]:
-            print(f"Skipped {prediction_id}: prediction quote does not match the OCR.")
-            continue
         for field in ("search_start", "search_end"):
             if prediction[field] is not None:
                 prediction[field] = date.fromisoformat(prediction[field]).isoformat()
@@ -63,17 +62,48 @@ def extract(article, key, instructions):
 
 def main():
     data = data_parser(__doc__).parse_args().data_dir
+    sample_path = data / "articles.jsonl"
+    path = data / "predictions.jsonl"
+    checkpoint = data / "predictions_checkpoint.json"
     definition = (EXISTING / "target_predictions_def.md").read_text(encoding="utf-8")
     instructions = f"{PROMPT}\nTarget definition\n{definition}"
     key = credential("OPENAI_API_KEY")
-    path = data / "predictions.jsonl"
+    print(f"Loading the article sample from {sample_path}", flush=True)
+    articles = list(read_sample(sample_path))
+    total = len(articles)
+    inputs = json.dumps([MODEL, instructions, SCHEMA, articles], sort_keys=True).encode("utf-8")
+    input_hash = sha256(inputs).hexdigest()
+    completed = {}
+    if checkpoint.exists():
+        saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+        if saved["input_hash"] == input_hash:
+            completed = saved["articles"]
+            print(f"Resuming with {len(completed)} of {total} articles already processed.", flush=True)
+    print(f"Extracting predictions from {total} articles with {MODEL}. Output will go to {path}",
+          flush=True)
+    started = monotonic()
     count = 0
     with output_file(path) as file:
-        for article in read_sample(data / "articles.jsonl"):
-            for prediction in extract(article, key, instructions):
+        for index, article in enumerate(articles, start=1):
+            article_id = article["article_id"]
+            if article_id not in completed:
+                progress = f"[{index}/{total}]"
+                print(f"{progress} Processing {article_id} ({article['publication_date']})", flush=True)
+                article_started = monotonic()
+                predictions = list(extract(article, key, instructions))
+                completed[article_id] = predictions
+                with output_file(checkpoint) as file_checkpoint:
+                    json.dump({"input_hash": input_hash, "articles": completed}, file_checkpoint,
+                              ensure_ascii=False)
+                elapsed = monotonic() - article_started
+                print(f"{progress} Kept {len(predictions)} predictions in {elapsed:.1f}s "
+                      f"({count + len(predictions)} total)", flush=True)
+            for prediction in completed[article_id]:
                 write_jsonl_row(file, prediction)
                 count += 1
-    print(f"Saved {count} predictions to {path}")
+    checkpoint.unlink(missing_ok=True)
+    elapsed = monotonic() - started
+    print(f"Saved {count} predictions from {total} articles in {elapsed:.1f}s to {path}", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,17 @@
 """Find later newspaper evidence and export resolved predictions."""
 
 import csv
+import logging
+from collections import Counter
 from datetime import date, timedelta
+from time import monotonic
 
-from pipeline import (OPTIONAL_STRING, STRING, UsageCounter, ask_model, cached_article,
+from pipeline import (MODEL, OPTIONAL_STRING, STRING, UsageCounter, ask_model, cached_article,
                       credential, data_parser, impresso_client, object_schema, output_file,
                       read_jsonl, search, write_jsonl_row)
 
 
+logger = logging.getLogger(__name__)
 SEARCH_LIMIT = 10
 ARTICLES_PER_PREDICTION = 2
 FIELDS = (
@@ -43,18 +47,21 @@ SCHEMA = object_schema(resolution={"anyOf": [object_schema(
 def find_candidates(client, usage, prediction):
     terms = list(dict.fromkeys(term.strip() for term in prediction["search_terms"] if term.strip()))
     if not terms:
+        logger.info("Skipping Impresso search because the prediction has no search terms")
         return []
 
     first_day = date.fromisoformat(prediction["prediction_date"]) + timedelta(days=1)
-    start = max(first_day.isoformat(), prediction["search_start"] or "")
-    today = date.today().isoformat()
-    end = min(today, prediction["search_end"] or today)
+    start = max(first_day.isoformat(), prediction["search_start"])
+    end = min(date.today().isoformat(), prediction["search_end"])
     if start > end:
+        logger.info("Skipping Impresso search because the usable window is empty (%s to %s)",
+                    start, end)
         return []
 
     from impresso import AND, DateRange
 
     term = AND(*terms) if len(terms) > 1 else terms[0]
+    logger.info("Searching Impresso from %s to %s (language %s)", start, end, prediction["language"])
     results = search(client, usage, term=term, language=prediction["language"],
                      date_range=DateRange(start, end), with_text_contents=True, limit=SEARCH_LIMIT)
     candidates = {}
@@ -72,6 +79,7 @@ def find_candidates(client, usage, prediction):
 def resolve(prediction, candidates, key):
     if not candidates:
         return None, "no_candidates"
+    logger.info("Checking %d candidate articles with %s", len(candidates), MODEL)
     result = ask_model(key, PROMPT, {
         "question": prediction["question"],
         "prediction_date": prediction["prediction_date"],
@@ -90,19 +98,38 @@ def resolve(prediction, candidates, key):
 
 def main():
     data = data_parser(__doc__).parse_args().data_dir
+    started = monotonic()
+    source = data / "predictions.jsonl"
+    dataset = data / "dataset.csv"
+    outcomes = data / "outcomes.jsonl"
+    logger.info("Reading predictions from %s", source)
+    predictions = []
+    skipped = 0
+    for prediction in read_jsonl(source):
+        if prediction.get("search_start") and prediction.get("search_end"):
+            predictions.append(prediction)
+        else:
+            skipped += 1
+    total = len(predictions)
+    logger.info("Found %d eligible predictions out of %d. Skipped %d with missing search dates",
+                total, total + skipped, skipped)
+
     client = impresso_client()
     usage = UsageCounter()
     key = credential("OPENAI_API_KEY")
-    dataset = data / "dataset.csv"
-    count = 0
-    with output_file(dataset) as csv_file, output_file(data / "outcomes.jsonl") as evidence_file:
+    statuses = Counter()
+    with output_file(dataset) as csv_file, output_file(outcomes) as evidence_file:
         writer = csv.DictWriter(csv_file, fieldnames=FIELDS)
         writer.writeheader()
-        for prediction in read_jsonl(data / "predictions.jsonl"):
+        for index, prediction in enumerate(predictions, start=1):
+            prediction_id = prediction["prediction_id"]
+            progress = f"[{index}/{total}]"
+            prediction_started = monotonic()
+            logger.info("%s Processing %s", progress, prediction_id)
             candidates = find_candidates(client, usage, prediction)
             result, status = resolve(prediction, candidates, key)
             write_jsonl_row(evidence_file, {
-                "prediction_id": prediction["prediction_id"],
+                "prediction_id": prediction_id,
                 "status": status,
                 "candidate_article_ids": [article["article_id"] for article in candidates],
                 "resolution": result,
@@ -110,10 +137,18 @@ def main():
             if result is not None:
                 row = {**prediction, **result}
                 writer.writerow({field: row[field] for field in FIELDS})
-                count += 1
-    print(f"Saved {count} resolved predictions to {dataset}")
-    print(usage.summary())
+            statuses[status] += 1
+            logger.info("%s %s in %.1f s", progress, status.replace("_", " "),
+                        monotonic() - prediction_started)
+    logger.info("Finished in %.1f s with %d resolved, %d without candidates, %d inconclusive, "
+                "and %d with invalid evidence", monotonic() - started, statuses["resolved"],
+                statuses["no_candidates"], statuses["inconclusive"], statuses["invalid_evidence"])
+    logger.info("Saved %d outcomes to %s and %d resolved predictions to %s",
+                total, outcomes, statuses["resolved"], dataset)
+    logger.info("%s", usage.summary())
 
 
 if __name__ == "__main__":
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    logger.setLevel(logging.INFO)
     main()
