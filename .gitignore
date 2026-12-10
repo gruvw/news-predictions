@@ -227,3 +227,4 @@ outcome-oriented/prediction_sample/extraction*/checkpoint.tmp
 
 # Independent fresh experiment: private article text and request evidence.
 outcome-oriented/prediction_sample/fresh/
+outcome-oriented-lite/data/
