@@ -9,18 +9,19 @@ from calendar import monthrange
 from collections import Counter
 from datetime import date, timedelta
 from functools import reduce
-from itertools import combinations
+from itertools import combinations, zip_longest
 from operator import and_
 from time import monotonic
 
 from rapidfuzz.fuzz import partial_ratio
 
-from pipeline import (MODEL, OPTIONAL_STRING, STRING, UsageCounter, ask_model, cached_article,
-                      credential, data_parser, impresso_client, object_schema, output_file,
-                      read_jsonl, search, write_jsonl_row)
+from pipeline import (MODEL, OPTIONAL_STRING, STRING, ArticleDownloadLimitReached, UsageCounter,
+                      ask_model, cached_article, credential, data_parser, impresso_client,
+                      object_schema, output_file, read_jsonl, search, write_jsonl_row)
 
 
 logger = logging.getLogger(__name__)
+MAX_ARTICLE_DOWNLOADS = 10
 OUTCOME_FIELDS = (
     "outcome", "outcome_date", "outcome_article_id", "outcome_quote", "outcome_resolution",
 )
@@ -99,14 +100,15 @@ def normalize(text):
     return " ".join(re.findall(r"\w+", text))
 
 
-def find_candidates(client, usage, prediction, queries, limit, start, end, seen_ids, reprints):
+def find_candidates(client, usage, prediction, queries, limit, start, end, seen_ids, reprints,
+                    allow_download):
     from impresso import AND, OR, DateRange
     from impresso.api_client.errors import UnexpectedStatus
     from impresso.util.error import ImpressoError
 
     date_range = DateRange(start, end)
     start_date, end_date = start.isoformat(), end.isoformat()
-    hits = {}
+    query_hits = []
     for language, groups in queries:
         if len(groups) == 1 and len(groups[0]) == 1:
             term = groups[0][0]
@@ -118,7 +120,12 @@ def find_candidates(client, usage, prediction, queries, limit, start, end, seen_
         results = search(client, usage, term=term, language=language,
                          date_range=date_range, order_by="-relevance", limit=limit,
                          with_text_contents=False)
-        for hit in results.raw["data"]:
+        query_hits.append([(hit, language) for hit in results.raw["data"]])
+
+    hits = {}
+    # Give each relevance-ranked query a turn before taking its next hit.
+    for rank in zip_longest(*query_hits):
+        for hit, language in filter(None, rank):
             hits.setdefault(hit["id"], (hit, language))
 
     candidates = []
@@ -136,7 +143,10 @@ def find_candidates(client, usage, prediction, queries, limit, start, end, seen_
         if reprint in reprints:
             continue
         try:
-            article = cached_article(client, usage, hit)
+            article = cached_article(client, usage, hit, allow_download=allow_download)
+        except ArticleDownloadLimitReached:
+            seen_ids.remove(article_id)
+            continue
         except (ImpressoError, UnexpectedStatus) as error:
             status = error.error.status if isinstance(error, ImpressoError) else error.status_code
             if status not in (403, 404, 410, 422) and not 500 <= status < 600:
@@ -206,7 +216,19 @@ def resolve_prediction(client, usage, prediction, key, review_model=None):
         retry_end = end.replace(year=year, day=min(end.day, monthrange(year, end.month)[1]))
         windows.append((end + timedelta(days=1), min(today, retry_end)))
 
-    passes = [(full_queries, 15), (pair_queries, 5), (single_queries, 3)]
+    multi_queries = []
+    for query in full_queries:
+        _, groups = query
+        if len(groups) == 1 and len(groups[0]) == 1:
+            single_queries.append(query)
+        else:
+            multi_queries.append(query)
+
+    multi_passes = [(multi_queries, 15), (pair_queries, 5)] if multi_queries else []
+    search_windows = [(window, multi_passes, False) for window in windows if multi_passes]
+    if single_queries:
+        search_windows.extend((window, [(single_queries, 3)], True) for window in windows)
+
     concepts = {language: [[normalize(term) for term in group] for group in groups]
                 for language, groups in full_queries}
     seen_ids, reprints = set(), set()
@@ -214,17 +236,38 @@ def resolve_prediction(client, usage, prediction, key, review_model=None):
     pool = []
     assessment = None
     status = "no_candidates"
-    for index, (window_start, window_end) in enumerate(windows):
-        if index:
-            if status != "inconclusive":
-                break
+    multi_term_hits = False
+    downloads = 0
+    download_ceiling = MAX_ARTICLE_DOWNLOADS
+
+    def allow_download():
+        nonlocal downloads
+        if downloads >= download_ceiling:
+            return False
+        downloads += 1
+        return True
+
+    for (window_start, window_end), passes, single_term in search_windows:
+        if single_term and multi_term_hits:
+            break
+        if window_start != start:
+            # Before falling back to single terms, also try multi-term queries in the extended window.
+            if status != "inconclusive" and (single_term or multi_term_hits or not single_queries):
+                continue
             logger.info("Retrying in the extended window %s to %s", window_start, window_end)
         for queries, limit in passes:
             if not queries:
                 continue
+            download_ceiling = MAX_ARTICLE_DOWNLOADS
+            if queries is multi_queries and pair_queries and window_start == start:
+                # Leave four downloads for the pair-query pass if the first pass is inconclusive.
+                download_ceiling -= 4
             candidates, found_hits = find_candidates(
                 client, usage, prediction, queries, limit, window_start, window_end, seen_ids, reprints,
+                allow_download,
             )
+            if not single_term:
+                multi_term_hits |= found_hits
             if found_hits and status == "no_candidates":
                 status = "no_transcript"
             if not candidates:

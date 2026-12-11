@@ -111,7 +111,11 @@ def search(client, usage, **query):
     return result
 
 
-def cached_article(client, usage, hit, *, rejections=None):
+class ArticleDownloadLimitReached(Exception):
+    """The caller declined a new article download."""
+
+
+def cached_article(client, usage, hit, *, rejections=None, allow_download=None):
     article_id = hit["id"]
     path = article_path(article_id)
     if path.exists():
@@ -124,7 +128,7 @@ def cached_article(client, usage, hit, *, rejections=None):
         from impresso.util.error import ImpressoError
 
         try:
-            article, reason = article_from_hit(client, usage, hit)
+            article, reason = article_from_hit(client, usage, hit, allow_download=allow_download)
         except ImpressoError as error:
             if error.error.status not in (404, 503):
                 raise
@@ -142,12 +146,14 @@ def cached_article(client, usage, hit, *, rejections=None):
     return None
 
 
-def article_from_hit(client, usage, hit):
+def article_from_hit(client, usage, hit, *, allow_download=None):
     info = hit.get("text") or {}
     meta = hit.get("meta") or {}
     if info.get("itemType") not in (None, "ar", "article"):
         return None, "ineligible item type"
     if not (info.get("content") and info.get("itemType") and meta.get("date")):
+        if allow_download is not None and not allow_download():
+            raise ArticleDownloadLimitReached
         print(f"Downloading {hit['id']}", flush=True)
         item = client.content_items.get(hit["id"])
         usage.record("item_fetches", 1)
