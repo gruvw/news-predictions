@@ -25,8 +25,9 @@ OUTCOME_FIELDS = (
     "outcome", "outcome_date", "outcome_article_id", "outcome_quote", "outcome_resolution",
 )
 FIELDS = (
-    "source_article_id", "prediction_date", "prediction_quote", "statement", "category",
-    "confidence", "verifiable", *OUTCOME_FIELDS,
+    "source_article_id", "prediction_date", "prediction_quote", "statement", "confidence",
+    "binary_outcome", "resolution_confidence", "outcome_date", "outcome_article_id",
+    "outcome_quote", "outcome_resolution", "resolution_notes",
 )
 
 PROMPT = """Use the original prediction quote to determine exactly what was predicted.
@@ -331,13 +332,11 @@ def write_dataset(path, predictions, completed):
             outcome = completed.get(prediction_id)
             if outcome is None or outcome["status"] != "resolved":
                 continue
-            row = {**prediction, **outcome, "outcome": str(outcome["outcome"]).lower()}
-            row.setdefault("verifiable", None)
+            row = {**prediction, **outcome, "binary_outcome": str(outcome["outcome"]).lower()}
             if "statement" not in prediction:
                 confidence = prediction["uncertainty"]
-                row.update(statement=prediction["prediction_resolution"], category=None,
-                           confidence=None if confidence == "unclear" else confidence,
-                           verifiable=None)
+                row.update(statement=prediction["prediction_resolution"],
+                           confidence=None if confidence == "unclear" else confidence)
             writer.writerow({field: row[field] for field in FIELDS})
             count += 1
     return count

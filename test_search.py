@@ -1,5 +1,5 @@
 from impresso import connect
-client = connect(public_api_url="https://dev.impresso-project.ch/public-api/v1")
+client = connect()
 
 # 1. Search items that have OCR/ASR text in the corpus
 results = client.search.find(term="moon landing", with_text_contents=True, limit=100)

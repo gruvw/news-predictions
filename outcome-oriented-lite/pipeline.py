@@ -100,7 +100,7 @@ def impresso_client():
         # The SDK prints Unicode characters in retry messages, even on legacy Windows consoles.
         sys.stdout.reconfigure(errors="backslashreplace")
     return ImpressoClient(
-        api_url="https://dev.impresso-project.ch/public-api/v1",
+        api_url="https://impresso-project.ch/public-api/v1",
         api_bearer_token=credential("IMPRESSO_API_TOKEN"),
     )
 
