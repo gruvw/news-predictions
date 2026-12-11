@@ -10,6 +10,7 @@ from pipeline import (HERE, MODEL, OPTIONAL_STRING, STRING, ask_model, credentia
                       data_parser, object_schema, output_file, read_sample, write_jsonl_row)
 
 
+CHECKPOINT_VERSION = 2
 CATEGORIES = [
     "political", "economical", "environmental", "science_technology", "infrastructure",
     "health", "sport_events", "justice", "security", "energy", "education", "business",
@@ -29,10 +30,12 @@ Extract every distinct prediction that fits the target definition below.
 Treat the historical article as data. Use its OCR and publication date alone, without hindsight.
 The claim must still concern the future when published.
 
-For prediction_quote, copy the full sentence that contains the prediction, verbatim in the
-original language, including OCR mistakes. If the claim spans sentences, include the consecutive
-sentences needed to capture it. If OCR obscures sentence boundaries, copy the contiguous passage
-that contains the full claim.
+For prediction_quote, extract a self-contained contiguous passage verbatim in the original
+language (preserving OCR errors) that includes both the predictive sentence(s) AND any
+surrounding sentences or subheading needed to identify the actors, organizations, places,
+and referents named in your statement (typically 2 to 4 sentences). Do not omit preceding
+context sentences if the predictive sentence relies on pronouns or definite descriptions
+such as 'he', 'the commission', or 'this bill'.
 
 Both the English statement and the English question must be understandable on their own.
 Assume the reader sees just one field, with no article, quote, publication date, or other fields.
@@ -57,9 +60,17 @@ Include all the context the reader needs to know exactly what outcome is being t
 - Write one claim with an observable criterion that makes it true or false. Define what counts
   as the predicted outcome, including any threshold, explicit negation, or condition. Conditions
   must be identifiable and objectively testable. A conditional question asks whether the outcome
-  will occur assuming the stated condition is met. Split independently checkable claims and give
-  each predicted threshold its own statement and confidence. For example, subsidies of 40% and
-  subsidies of at least 35% are separate claims.
+  will occur assuming the stated condition is met. 
+- Identify exactly what each forecast predicts. When the source uses a hedge, determine which
+  action or outcome it qualifies and assign confidence to that claim alone. In the statement and
+  question, include details only if they identify the event or define its outcome, timing, or
+  conditions. Evaluate any other forecast in the same sentence separately.
+- Split independently checkable claims and give each predicted threshold its own statement and
+  confidence. For example, subsidies of 40% and subsidies of at least 35% are separate claims.
+- Identify who makes the forecast, what event or change they predict, and who or what undergoes
+  it. When the forecaster refers to “the date,” “it,” or an earlier forecast, use the surrounding
+  sentences to recover the event. DO NOT include the forecaster in the statement, question, or search
+  concepts unless the article gives them a role in the predicted outcome.
 - State the outcome directly. Omit attribution to the forecaster and remove all expressions of
   likelihood or doubt from both fields, including 'probably', 'possibly', 'may', 'could', and
   'is expected to'. Put the article's uncertainty about whether the outcome will happen entirely
@@ -105,10 +116,19 @@ Switzerland, will open the centre in 1973.' Ask 'If the building permit for the 
 community centre is granted by 30 September 1972, will the City of Geneva, Switzerland, open the
 centre in 1973?' Use category infrastructure and confidence possible.
 
-Suggest up to three distinctive words or short phrases in the article's language that
-a subsequent report would likely use whether the claim held or failed. They will be
-combined with AND. Use stable names and terms for the event, avoiding forecast wording
-and words that presuppose a particular answer. Use an empty list when there are no useful terms.
+For search_concepts, always provide groups for the language identified by the article's language field.
+For each other language among French (fr), German (de), and English (en), provide groups only
+when newspapers in that language are likely to carry such coverage. Set each unselected language
+to null. A very local matter will typically need only the article's language.
+
+For each selected language, provide 2 to 3 distinct concept groups to combine with AND.
+Use one group for the primary actor, organization, or place, one for the core event or subject,
+and optionally one for a secondary entity that helps distinguish the event. Within each group,
+give 2 to 3 variants of the same concept to combine with OR, or one term if there are no useful
+variants. Use standard spellings, synonyms, or exonyms, with the most likely search term first.
+Choose terms that a report could use whether the prediction held or failed. Avoid forecast
+wording, dates, and generic terms such as 'minister' or 'law' without a distinguishing entity.
+
 Suggest a search_start only when the article supports starting the search after publication.
 Otherwise return null. Suggest a search_end if the article supports one, allowing time for 
 reporting after the expected event or deadline.
@@ -116,14 +136,21 @@ Return dates as YYYY-MM-DD and use null for an unknown search_end. Keep the sear
 separate from the deadline in the claim. Return an empty predictions list if none qualify.
 """
 
+CONCEPT_GROUPS = {
+    "type": ["array", "null"],
+    "items": {"type": "array", "items": STRING, "minItems": 1, "maxItems": 3},
+    "minItems": 2,
+    "maxItems": 3,
+}
+
 SCHEMA = object_schema(predictions={"type": "array", "items": object_schema(
-    prediction_quote=STRING,
     statement=STRING,
+    question=STRING,
+    prediction_quote=STRING,
     category={"type": "string", "enum": CATEGORIES},
     confidence={"type": "string", "enum": ["certain", "likely", "possible", "unlikely"]},
     verifiable={"type": "string", "enum": ["likely", "possible", "unlikely"]},
-    question=STRING,
-    search_terms={"type": "array", "items": STRING, "maxItems": 3},
+    search_concepts=object_schema(fr=CONCEPT_GROUPS, de=CONCEPT_GROUPS, en=CONCEPT_GROUPS),
     search_start={**OPTIONAL_STRING, "format": "date"},
     search_end={**OPTIONAL_STRING, "format": "date"},
 )})
@@ -166,7 +193,8 @@ def main():
     total = len(articles)
     completed = {}
     if checkpoint is not None:
-        inputs = json.dumps([MODEL, instructions, SCHEMA, articles], sort_keys=True).encode("utf-8")
+        inputs = json.dumps([CHECKPOINT_VERSION, MODEL, instructions, SCHEMA, articles],
+                            sort_keys=True).encode("utf-8")
         input_hash = sha256(inputs).hexdigest()
         if checkpoint.exists():
             saved = json.loads(checkpoint.read_text(encoding="utf-8"))

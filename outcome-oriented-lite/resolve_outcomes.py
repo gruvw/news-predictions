@@ -5,7 +5,9 @@ import json
 import logging
 from collections import Counter
 from datetime import date, timedelta
+from functools import reduce
 from itertools import combinations
+from operator import and_
 from time import monotonic
 
 from pipeline import (MODEL, OPTIONAL_STRING, STRING, UsageCounter, ask_model, cached_article,
@@ -49,18 +51,40 @@ SCHEMA = object_schema(resolution={"anyOf": [object_schema(
 ), {"type": "null"}]})
 
 
+def prediction_queries(prediction):
+    full_queries, pair_queries, single_queries = [], [], []
+    for language, raw_groups in prediction["search_concepts"].items():
+        groups = [tuple(dict.fromkeys(term.strip() for term in group if term.strip()))
+                  for group in raw_groups or []]
+        groups = tuple(dict.fromkeys(group for group in groups if group))
+        if not groups:
+            continue
+
+        full_queries.append((language, groups))
+        if len(groups) == 3:
+            pair_queries.extend((language, pair) for pair in combinations(groups, 2))
+        terms = dict.fromkeys(term for group in groups for term in group)
+        if len(terms) > 1:
+            single_queries.extend((language, ((term,),)) for term in terms)
+    return full_queries, pair_queries, single_queries
+
+
 def find_candidates(client, usage, prediction, queries, limit, start, end):
-    from impresso import AND, DateRange
+    from impresso import AND, OR, DateRange
     from impresso.api_client.errors import UnexpectedStatus
     from impresso.util.error import ImpressoError
 
     date_range = DateRange(start, end)
     hits = {}
-    for terms in queries:
-        term = AND(*terms) if len(terms) > 1 else terms[0]
+    for language, groups in queries:
+        if len(groups) == 1 and len(groups[0]) == 1:
+            term = groups[0][0]
+        else:
+            group_terms = [OR(*group) if len(group) > 1 else AND(group[0]) for group in groups]
+            term = reduce(and_, group_terms)
         logger.info("Searching Impresso for %s from %s to %s (language %s)",
-                    " AND ".join(terms), start, end, prediction["language"])
-        results = search(client, usage, term=term, language=prediction["language"],
+                    " AND ".join(f"({' OR '.join(group)})" for group in groups), start, end, language)
+        results = search(client, usage, term=term, language=language,
                          date_range=date_range, order_by="-relevance", limit=limit,
                          with_text_contents=False)
         for hit in results.raw["data"]:
@@ -91,9 +115,9 @@ def find_candidates(client, usage, prediction, queries, limit, start, end):
 
 
 def resolve_prediction(client, usage, prediction, key):
-    terms = list(dict.fromkeys(term.strip() for term in prediction["search_terms"] if term.strip()))
-    if not terms:
-        logger.info("Skipping Impresso search because the prediction has no search terms")
+    full_queries, pair_queries, single_queries = prediction_queries(prediction)
+    if not full_queries:
+        logger.info("Skipping Impresso search because the prediction has no search concepts")
         return None, "no_candidates", []
 
     first_day = date.fromisoformat(prediction["prediction_date"]) + timedelta(days=1)
@@ -105,12 +129,12 @@ def resolve_prediction(client, usage, prediction, key):
                     start, end)
         return None, "no_candidates", []
 
-    passes = [([terms], 3)]
-    if len(terms) == 3:
-        passes.append((combinations(terms, 2), 1))
+    passes = [(full_queries, 3, False), (pair_queries, 1, False), (single_queries, 1, True)]
     candidate_ids = {}
     status = "no_candidates"
-    for queries, limit in passes:
+    for queries, limit, zero_hits_only in passes:
+        if not queries or (zero_hits_only and status != "no_candidates"):
+            continue
         candidates, found_hits = find_candidates(client, usage, prediction, queries, limit, start, end)
         if found_hits and status == "no_candidates":
             status = "no_transcript"
