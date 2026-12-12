@@ -194,6 +194,10 @@ def main():
     data = args.data_dir
     sample_path = data / "articles.jsonl"
     path = data / ("predictions_test_unchecked.jsonl" if args.test else "predictions_unchecked.jsonl")
+    checkpoint_path = None if args.test else path.with_name(f"{path.stem}_checkpoint.json")
+    completed = {}
+    if checkpoint_path is not None and checkpoint_path.exists():
+        completed = json.loads(checkpoint_path.read_text(encoding="utf-8"))
     definition = (HERE / "target_predictions_def_expanded.md").read_text(encoding="utf-8")
     instructions = f"{PROMPT}\nTarget definition\n{definition}"
 
@@ -201,9 +205,10 @@ def main():
     articles = list(read_sample(sample_path))
     if args.test:
         articles = sample(articles, k=min(20, len(articles)))
-    key = credential("OPENAI_API_KEY") if articles else None
     total = len(articles)
-    print(f"Extracting predictions from {total} articles with {args.model} "
+    pending = sum(article["article_id"] not in completed for article in articles)
+    key = credential("OPENAI_API_KEY") if pending else None
+    print(f"Extracting predictions from {pending} of {total} articles with {args.model} "
           f"(reasoning: {args.reasoning}). Output will go to {path}", flush=True)
 
     started = monotonic()
@@ -211,16 +216,24 @@ def main():
     with output_file(path) as file:
         for index, article in enumerate(articles, start=1):
             article_id = article["article_id"]
-            print(f"[{index}/{total}] Processing {article_id} ({article['publication_date']})",
-                  flush=True)
-            extracted = ask_model(key, instructions, article, SCHEMA, model=args.model,
-                                  reasoning_effort=args.reasoning)
-            predictions = extracted["predictions"]
+            if article_id not in completed:
+                print(f"[{index}/{total}] Processing {article_id} ({article['publication_date']})",
+                      flush=True)
+                extracted = ask_model(key, instructions, article, SCHEMA, model=args.model,
+                                      reasoning_effort=args.reasoning)
+                completed[article_id] = [
+                    prediction_row(article, f"{article_id}:{position}", prediction)
+                    for position, prediction in enumerate(extracted["predictions"], start=1)
+                ]
+                if checkpoint_path is not None:
+                    with output_file(checkpoint_path) as checkpoint:
+                        json.dump(completed, checkpoint, ensure_ascii=False)
+
+            predictions = completed[article_id]
             family = by_family[article.get("seed_query_family") or "unknown"]
             family["article_count"] += 1
             family["prediction_count"] += len(predictions)
-            for position, prediction in enumerate(predictions, start=1):
-                row = prediction_row(article, f"{article_id}:{position}", prediction)
+            for row in predictions:
                 write_jsonl_row(file, row)
 
     audit_path = path.with_name(f"{path.stem}_audit.json")

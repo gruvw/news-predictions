@@ -39,7 +39,7 @@ The downloader targets 300 unique articles across 1732–2022 using [French, Ger
 
 The extractor makes one model request per article using the [expanded target prediction definition](target_predictions_def_expanded.md). It asks for a verbatim OCR quote, a standalone English statement and yes/no question with a definite timeframe, a category, and search terms grouped by language. `confidence` captures how strongly the source forecasts the event at publication (`certain`, `likely`, `possible`, or `unlikely`). `verifiable` estimates the chance that later newspaper coverage could settle it (`likely`, `possible`, or `unlikely`). The search window allows time for reporting after the claim's deadline. A missing `search_start` defaults to the publication date.
 
-The extractor writes `predictions_unchecked.jsonl`. Use `--test` to extract from up to 20 randomly selected articles and write `predictions_test_unchecked.jsonl`.
+The extractor writes `predictions_unchecked.jsonl` and saves each completed article in `predictions_unchecked_checkpoint.json`. Rerun in the same folder to resume or process only new article IDs. Use `--test` to extract from up to 20 randomly selected articles and write `predictions_test_unchecked.jsonl` without using the checkpoint.
 
 ## Evaluate predictions
 
