@@ -188,7 +188,11 @@ def object_schema(**properties):
             "additionalProperties": False}
 
 
-def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="low"):
+def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="low",
+              history=None):
+    """Pass a history list to capture and replay turns without storing responses."""
+    content = json.dumps(payload, ensure_ascii=False)
+    model_input = content if history is None else [*history, {"role": "user", "content": content}]
     request = Request(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -197,7 +201,7 @@ def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effo
             "store": False,
             "reasoning": {"effort": reasoning_effort},
             "instructions": instructions,
-            "input": json.dumps(payload, ensure_ascii=False),
+            "input": model_input,
             "text": {"format": {"type": "json_schema", "name": "result", "strict": True,
                                 "schema": schema}},
         }).encode("utf-8"),
@@ -210,4 +214,7 @@ def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effo
              for part in item["content"] if part["type"] == "output_text"]
     if not parts:
         raise RuntimeError(f"OpenAI response {raw['id']} did not return structured text")
-    return json.loads("".join(parts))
+    result = json.loads("".join(parts))
+    if history is not None:
+        history[:] = [*model_input, *raw["output"]]
+    return result
