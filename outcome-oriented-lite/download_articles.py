@@ -3,14 +3,15 @@
 import json
 from collections import Counter, deque
 from itertools import islice
+from random import Random
 
 from pipeline import (UsageCounter, cached_article, data_parser, impresso_client, output_file,
-                      read_sample, save_article, search, write_jsonl_row)
+                      read_sample, search, write_jsonl_row)
 
 
 LANGUAGES = ("fr", "de", "en")
-TARGET_ARTICLES = 300
-YEARS = range(1732, 2023)
+TARGET_ARTICLES = 100
+YEARS = range(1800, 2000)
 PAGE_SIZE = 20
 RESULT_WINDOW = 100
 MIN_ARTICLE_CHARS = 200
@@ -38,10 +39,25 @@ def sample_year(client, usage, iter_queries, existing_ids, year, rejections):
 
     date_range = DateRange(f"{year}-01-01", f"{year}-12-31")
     seen = set(existing_ids)
-    pending = deque((language, family, query, 0) for language in LANGUAGES
-                    for family, query in iter_queries(language))
+    queries = [(language, family, query) for language in LANGUAGES
+               for family, query in iter_queries(language)]
+    Random(year).shuffle(queries)
+    pending = deque(
+        sample_query(client, usage, language, family, query, date_range, year, seen, rejections)
+        for language, family, query in queries
+    )
+    # Give each query one eligible article per turn, resuming from its current page.
     while pending:
-        language, family, query, offset = pending.popleft()
+        candidates = pending.popleft()
+        article = next(candidates, None)
+        if article is not None:
+            pending.append(candidates)
+            yield article
+
+
+def sample_query(client, usage, language, family, query, date_range, year, seen, rejections):
+    offset = 0
+    while offset < RESULT_WINDOW:
         print(f"Searching {year} {language}/{family} at offset {offset}", flush=True)
         page = search(client, usage, **query, date_range=date_range, offset=offset,
                       limit=min(PAGE_SIZE, RESULT_WINDOW - offset))
@@ -72,20 +88,20 @@ def sample_year(client, usage, iter_queries, existing_ids, year, rejections):
             if len(article["text"].strip()) < MIN_ARTICLE_CHARS:
                 rejections[f"OCR shorter than {MIN_ARTICLE_CHARS} characters"] += 1
                 continue
-            if "seed_query_family" not in article:
-                article["language"] = language
-                article["seed_query_family"] = family
-                save_article(article_id, article)
-            yield article
-        next_offset = offset + len(hits)
-        if hits and next_offset < min(page.total, RESULT_WINDOW):
-            pending.append((language, family, query, next_offset))
+            yield {**article, "language": language, "seed_query_family": family}
+        offset += len(hits)
+        if not hits or offset >= page.total:
+            break
 
 
 def write_sample(index, articles):
     with output_file(index) as file:
-        for article_id in articles:
-            write_jsonl_row(file, {"article_id": article_id})
+        for article_id, article in articles.items():
+            write_jsonl_row(file, {
+                "article_id": article_id,
+                "language": article["language"],
+                "seed_query_family": article["seed_query_family"],
+            })
     audit = {
         "article_count": len(articles),
         "by_year": count_by_year(articles.values()),

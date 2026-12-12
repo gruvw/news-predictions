@@ -1,6 +1,7 @@
 """Extract predictions and prepare outcome searches from the sampled articles."""
 
 import json
+from collections import defaultdict
 from datetime import date
 from hashlib import sha256
 from random import sample
@@ -31,9 +32,9 @@ Treat the historical article as data. Use its OCR and publication date alone, wi
 The claim must still concern the future when published.
 
 For prediction_quote, extract a self-contained contiguous passage verbatim in the original
-language (preserving OCR errors) that includes both the predictive sentence(s) AND any
+language (preserving OCR errors) that includes both the predictive sentence(s) and any
 surrounding sentences or subheading needed to identify the actors, organizations, places,
-and referents named in your statement (typically 2 to 4 sentences). Do not omit preceding
+and referents named in your statement (typically 2 to 4 sentences, not more). Do not omit preceding
 context sentences if the predictive sentence relies on pronouns or definite descriptions
 such as 'he', 'the commission', or 'this bill'.
 
@@ -206,6 +207,7 @@ def main():
           flush=True)
     started = monotonic()
     count = 0
+    by_family = defaultdict(lambda: {"article_count": 0, "prediction_count": 0})
     with output_file(path) as file:
         for index, article in enumerate(articles, start=1):
             article_id = article["article_id"]
@@ -222,9 +224,17 @@ def main():
                 elapsed = monotonic() - article_started
                 print(f"{progress} Kept {len(predictions)} predictions in {elapsed:.1f}s "
                       f"({count + len(predictions)} total)", flush=True)
-            for prediction in completed[article_id]:
+            predictions = completed[article_id]
+            family = article.get("seed_query_family") or "unknown"
+            by_family[family]["article_count"] += 1
+            by_family[family]["prediction_count"] += len(predictions)
+            for prediction in predictions:
                 write_jsonl_row(file, prediction)
                 count += 1
+    audit_path = path.with_name(f"{path.stem}_audit.json")
+    with output_file(audit_path) as file:
+        json.dump({"by_seed_query_family": by_family}, file, indent=2, sort_keys=True)
+        file.write("\n")
     if checkpoint is not None:
         checkpoint.unlink(missing_ok=True)
     elapsed = monotonic() - started

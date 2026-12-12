@@ -50,7 +50,7 @@ outcome_quote. Add an entry to supporting_evidence for each other article needed
 settle the claim, such as a report establishing the prerequisite. Copy every excerpt
 verbatim from the supplied OCR. Write outcome_resolution as a standalone English
 sentence stating what the evidence establishes. Give the date the event happened or
-the result became settled as YYYY-MM-DD, YYYY-MM, YYYY, or null if unknown.
+the result became settled as YYYY-MM-DD, or null if unknown.
 
 Always give resolution_confidence (high, medium, or low) and a short resolution_notes
 explaining the assessment. Use resolution_reason resolved for a settled outcome.

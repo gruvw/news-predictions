@@ -55,14 +55,17 @@ def save_article(article_id, article):
         file.write("\n")
 
 
-def read_sample(path, *, migrate=False):
+def read_sample(path, *, migrate=False, article_ids=None):
     for row in read_jsonl(path):
+        if article_ids is not None and row["article_id"] not in article_ids:
+            continue
         if "text" in row:
             if migrate:
                 save_article(row["article_id"], row)
             yield row
         else:
-            yield json.loads(article_path(row["article_id"]).read_text(encoding="utf-8"))
+            article = json.loads(article_path(row["article_id"]).read_text(encoding="utf-8"))
+            yield {**article, **row}
 
 
 @contextmanager
@@ -185,14 +188,14 @@ def object_schema(**properties):
             "additionalProperties": False}
 
 
-def ask_model(key, instructions, payload, schema, *, model=MODEL):
+def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="low"):
     request = Request(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         data=json.dumps({
             "model": model,
             "store": False,
-            "reasoning": {"effort": "low"},
+            "reasoning": {"effort": reasoning_effort},
             "instructions": instructions,
             "input": json.dumps(payload, ensure_ascii=False),
             "text": {"format": {"type": "json_schema", "name": "result", "strict": True,
