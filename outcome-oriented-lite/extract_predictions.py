@@ -12,6 +12,7 @@ from pipeline import (HERE, MODEL, OPTIONAL_STRING, STRING, ask_model, credentia
 
 
 CHECKPOINT_VERSION = 2
+DEFAULT_REASONING = "low"
 CATEGORIES = [
     "political", "economical", "environmental", "science_technology", "infrastructure",
     "health", "sport_events", "justice", "security", "energy", "education", "business",
@@ -157,8 +158,9 @@ SCHEMA = object_schema(predictions={"type": "array", "items": object_schema(
 )})
 
 
-def extract(article, key, instructions):
-    result = ask_model(key, instructions, article, SCHEMA)
+def extract(article, key, instructions, *, model=MODEL, reasoning_effort=DEFAULT_REASONING):
+    result = ask_model(key, instructions, article, SCHEMA, model=model,
+                       reasoning_effort=reasoning_effort)
     publication_date = article["publication_date"]
     for index, prediction in enumerate(result["predictions"], start=1):
         prediction_id = f"{article['article_id']}:{index}"
@@ -179,6 +181,9 @@ def extract(article, key, instructions):
 def main():
     parser = data_parser(__doc__)
     parser.add_argument("--test", action="store_true", help="Extract from up to 20 random articles")
+    parser.add_argument("--model", default=MODEL, help="OpenAI model (default: %(default)s)")
+    parser.add_argument("--reasoning", default=DEFAULT_REASONING,
+                        help="Reasoning effort supported by the model (default: %(default)s)")
     args = parser.parse_args()
     data = args.data_dir
     sample_path = data / "articles.jsonl"
@@ -194,17 +199,19 @@ def main():
     total = len(articles)
     completed = {}
     if checkpoint is not None:
-        inputs = json.dumps([CHECKPOINT_VERSION, MODEL, instructions, SCHEMA, articles],
-                            sort_keys=True).encode("utf-8")
-        input_hash = sha256(inputs).hexdigest()
+        inputs = [CHECKPOINT_VERSION, args.model, instructions, SCHEMA, articles]
+        # Keep existing checkpoints compatible with the previous default effort.
+        if args.reasoning != DEFAULT_REASONING:
+            inputs.append(args.reasoning)
+        input_hash = sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()
         if checkpoint.exists():
             saved = json.loads(checkpoint.read_text(encoding="utf-8"))
             if saved["input_hash"] == input_hash:
                 completed = saved["articles"]
                 print(f"Resuming with {len(completed)} of {total} articles already processed.",
                       flush=True)
-    print(f"Extracting predictions from {total} articles with {MODEL}. Output will go to {path}",
-          flush=True)
+    print(f"Extracting predictions from {total} articles with {args.model} "
+          f"(reasoning: {args.reasoning}). Output will go to {path}", flush=True)
     started = monotonic()
     count = 0
     by_family = defaultdict(lambda: {"article_count": 0, "prediction_count": 0})
@@ -215,7 +222,8 @@ def main():
                 progress = f"[{index}/{total}]"
                 print(f"{progress} Processing {article_id} ({article['publication_date']})", flush=True)
                 article_started = monotonic()
-                predictions = list(extract(article, key, instructions))
+                predictions = list(extract(article, key, instructions, model=args.model,
+                                           reasoning_effort=args.reasoning))
                 completed[article_id] = predictions
                 if checkpoint is not None:
                     with output_file(checkpoint) as file_checkpoint:

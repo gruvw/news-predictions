@@ -15,6 +15,7 @@ YEARS = range(1800, 2000)
 PAGE_SIZE = 20
 RESULT_WINDOW = 100
 MIN_ARTICLE_CHARS = 200
+MAX_ARTICLE_CHARS = 15_000
 MIN_OCR_QUALITY = 0.7
 
 
@@ -85,8 +86,12 @@ def sample_query(client, usage, language, family, query, date_range, year, seen,
             if article["publication_date"][:4] != str(year):
                 rejections["publication year mismatch"] += 1
                 continue
-            if len(article["text"].strip()) < MIN_ARTICLE_CHARS:
+            article_length = len(article["text"].strip())
+            if article_length < MIN_ARTICLE_CHARS:
                 rejections[f"OCR shorter than {MIN_ARTICLE_CHARS} characters"] += 1
+                continue
+            if article_length > MAX_ARTICLE_CHARS:
+                rejections[f"OCR longer than {MAX_ARTICLE_CHARS:,} characters"] += 1
                 continue
             yield {**article, "language": language, "seed_query_family": family}
         offset += len(hits)
