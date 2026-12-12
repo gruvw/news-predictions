@@ -396,7 +396,7 @@ def main():
     args = parser.parse_args()
     data = args.data_dir
     started = monotonic()
-    source = data / "predictions.jsonl"
+    source = data / "predictions_checked.jsonl"
     dataset = data / "dataset.csv"
     outcomes = data / "outcomes.jsonl"
     logger.info("Reading predictions from %s", source)

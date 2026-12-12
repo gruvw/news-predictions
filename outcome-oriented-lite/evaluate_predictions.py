@@ -1,15 +1,16 @@
-"""Grade extracted predictions and write a Markdown audit."""
+"""Grade unchecked predictions, repair failed statements once, and split the results."""
 
 from collections import Counter
 from random import Random, sample
 
-from pipeline import (HERE, STRING, ask_model, credential, data_parser,
+from extract_predictions import PREDICTION_SCHEMA, PROMPT as EXTRACTION_PROMPT, prediction_row
+from pipeline import (HERE, MODEL, STRING, ask_model, credential, data_parser,
                       object_schema, output_file, read_jsonl, read_sample, write_jsonl_row)
 
 
-MODEL = "gpt-6-luna"
 SELECTION_LABELS = ("perfect", "good", "acceptable", "failed")
 STATEMENT_LABELS = ("pass", "fail", "unclear")
+PASSING_SELECTION = ("good", "perfect")
 REASONING_LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
 
 SELECTION_PROMPT = """
@@ -82,6 +83,19 @@ Return the grade as label and a one-sentence reason in English. Identify the spe
 mismatch, or missing evidence that determines the grade.
 """
 
+REPAIR_PROMPT = """
+Revise only the selected prediction in the input. Use the original article and quote to address
+the evaluator's feedback; the feedback is not evidence. Correct the English statement without
+switching to another forecast or inventing missing details. Make the question express the same
+outcome and update the search terms or dates only where the correction requires it.
+Return null for revision if the article does not support a faithful standalone statement.
+"""
+REPAIR_FIELDS = ("statement", "question", "search_concepts", "search_start", "search_end")
+REPAIR_SCHEMA = object_schema(revision={
+    **object_schema(**{field: PREDICTION_SCHEMA["properties"][field] for field in REPAIR_FIELDS}),
+    "type": ["object", "null"],
+})
+
 
 def rating_schema(labels):
     return object_schema(label={"type": "string", "enum": list(labels)}, reason=STRING)
@@ -95,7 +109,7 @@ def write_audit(path, source, results, *, population, selection_reasoning, state
     total = len(results)
     selection_counts = Counter(row["selection"]["label"] for row in results)
     statement_counts = Counter(row["standalone"]["label"] for row in results)
-    strong = selection_counts["perfect"] + selection_counts["good"]
+    strong = sum(selection_counts[label] for label in PASSING_SELECTION)
     rng = Random(0)
     with output_file(path) as file:
         file.write("# Prediction extraction audit\n\n"
@@ -135,19 +149,21 @@ def write_audit(path, source, results, *, population, selection_reasoning, state
 
 def main():
     parser = data_parser(__doc__)
+    parser.add_argument("--test", action="store_true", help="Evaluate predictions from a test extraction")
     parser.add_argument("--sample", metavar="N", type=int,
-                        help="Randomly evaluate N predictions not in earlier samples in --data-dir")
+                        help="Audit N previously unsampled predictions without repairing or filtering")
     parser.add_argument("--selection-reasoning", choices=REASONING_LEVELS, default="medium",
                         help="Reasoning effort for prediction selection (default: medium)")
     parser.add_argument("--statement-reasoning", choices=REASONING_LEVELS, default="high",
                         help="Reasoning effort for standalone statements (default: high)")
     args = parser.parse_args()
-    source = args.data_dir / "predictions.jsonl"
+    name = "predictions_test" if args.test else "predictions"
+    source = args.data_dir / f"{name}_unchecked.jsonl"
     predictions = list(read_jsonl(source))
     population = len(predictions)
-    output_name = "predictions_evaluation"
+    output_name = f"{name}_evaluation"
     if args.sample is not None:
-        sample_name = "predictions_evaluation_sample"
+        sample_name = f"{output_name}_sample"
         previous_samples = list(args.data_dir.glob(f"{sample_name}*.jsonl"))
         sampled_ids = {row["prediction_id"] for path in previous_samples for row in read_jsonl(path)}
         predictions = [row for row in predictions if row["prediction_id"] not in sampled_ids]
@@ -179,43 +195,80 @@ def main():
 
     definition = (HERE / "target_predictions_def_expanded.md").read_text(encoding="utf-8")
     selection_instructions = f"{SELECTION_PROMPT}\n{definition}"
+    repair_instructions = f"{EXTRACTION_PROMPT}\n{definition}\n{REPAIR_PROMPT}"
     selection_schema = rating_schema(SELECTION_LABELS)
     statement_schema = rating_schema(STATEMENT_LABELS)
     key = credential("OPENAI_API_KEY") if predictions else None
 
-    results = []
-    for index, row in enumerate(predictions, start=1):
-        print(f"[{index}/{len(predictions)}] Evaluating {row['prediction_id']}", flush=True)
+    def grade(row, article, *, original_statement=None):
         claim = {"prediction_quote": row["prediction_quote"], "statement": row["statement"]}
-        selection = ask_model(key, selection_instructions, claim, selection_schema, model=MODEL,
+        instructions = selection_instructions
+        selection_input = claim
+        if original_statement is not None:
+            instructions += (
+                "\nFor a revision, grade selection failed if it switches from the forecast "
+                "identified by original_statement to another forecast. Correcting a mistranslation "
+                "or another error in the wording of the same forecast is allowed."
+            )
+            selection_input = {**claim, "original_statement": original_statement}
+        selection = ask_model(key, instructions, selection_input, selection_schema, model=MODEL,
                               reasoning_effort=args.selection_reasoning)
-        article = articles[row["source_article_id"]]
-        statement = {
+        standalone_input = {
             **claim,
             "confidence": row.get("confidence"),
             "article": {"title": article.get("title"), "text": article["text"],
                         "publication_date": article["publication_date"]},
         }
-        standalone = ask_model(key, STATEMENT_PROMPT, statement, statement_schema, model=MODEL,
+        standalone = ask_model(key, STATEMENT_PROMPT, standalone_input, statement_schema, model=MODEL,
                                reasoning_effort=args.statement_reasoning)
-        results.append({
-            "prediction_id": row["prediction_id"],
-            "source_article_id": row["source_article_id"],
-            "prediction_date": article["publication_date"],
-            "language": row["language"],
-            **claim,
-            "selection": selection,
-            "standalone": standalone,
-        })
+        return {**row, "selection": selection, "standalone": standalone}
 
-    grades_path = args.data_dir / f"{output_name}.jsonl"
+    results = []
+    for index, row in enumerate(predictions, start=1):
+        print(f"[{index}/{len(predictions)}] Evaluating {row['prediction_id']}", flush=True)
+        article = articles[row["source_article_id"]]
+        result = grade(row, article)
+        if (args.sample is None and result["selection"]["label"] in PASSING_SELECTION
+                and result["standalone"]["label"] == "fail"):
+            revision = ask_model(
+                key, repair_instructions, {"article": article, "prediction": row,
+                                           "feedback": result["standalone"]["reason"]},
+                REPAIR_SCHEMA, model=MODEL, reasoning_effort=args.statement_reasoning,
+            )["revision"]
+            if revision is not None:
+                revised = prediction_row(article, row["prediction_id"], {**row, **revision})
+                result = grade(revised, article, original_statement=row["statement"])
+        results.append(result)
+
+    if args.sample is not None:
+        grades_path = args.data_dir / f"{output_name}.jsonl"
+        with output_file(grades_path) as file:
+            for result in results:
+                write_jsonl_row(file, result)
+        print(f"Saved {len(results)} sampled evaluations to {grades_path}")
+    else:
+        checked_path = args.data_dir / f"{name}_checked.jsonl"
+        rejected_path = args.data_dir / f"{name}_rejected.jsonl"
+        checked_count = 0
+        with output_file(checked_path) as checked, output_file(rejected_path) as rejected:
+            for result in results:
+                row = result.copy()
+                selection = row.pop("selection")
+                standalone = row.pop("standalone")
+                row.update(selection_label=selection["label"], statement_label=standalone["label"],
+                           selection_reason=selection["reason"], statement_reason=standalone["reason"])
+                if row["selection_label"] in PASSING_SELECTION and row["statement_label"] == "pass":
+                    write_jsonl_row(checked, row)
+                    checked_count += 1
+                else:
+                    write_jsonl_row(rejected, row)
+        print(f"Saved {checked_count} checked predictions to {checked_path} and "
+              f"{len(results) - checked_count} rejected predictions to {rejected_path}")
+
     audit_path = args.data_dir / f"{output_name}_audit.md"
-    with output_file(grades_path) as file:
-        for row in results:
-            write_jsonl_row(file, row)
     write_audit(audit_path, source, results, population=population,
                 selection_reasoning=args.selection_reasoning, statement_reasoning=args.statement_reasoning)
-    print(f"Saved {len(results)} evaluations to {grades_path} and audit to {audit_path}")
+    print(f"Saved evaluation audit to {audit_path}")
 
 
 if __name__ == "__main__":
