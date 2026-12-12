@@ -1,6 +1,7 @@
 """Grade unchecked predictions, repair failed statements once, and split the results."""
 
 from collections import Counter
+import json
 from random import Random, sample
 
 from extract_predictions import PREDICTION_SCHEMA, PROMPT as EXTRACTION_PROMPT, prediction_row
@@ -162,7 +163,25 @@ def main():
     predictions = list(read_jsonl(source))
     population = len(predictions)
     output_name = f"{name}_evaluation"
-    if args.sample is not None:
+    mode = "sample" if args.sample is not None else "full"
+    checkpoint_path = args.data_dir / f"{output_name}_{mode}_checkpoint.json"
+    checkpoint = (json.loads(checkpoint_path.read_text(encoding="utf-8"))
+                  if checkpoint_path.exists() else None)
+    settings = [MODEL, args.selection_reasoning, args.statement_reasoning, args.sample]
+    if checkpoint is not None and checkpoint["settings"] != settings:
+        parser.error(f"Resume with the settings saved in {checkpoint_path}: {checkpoint['settings']}")
+
+    def save_checkpoint():
+        with output_file(checkpoint_path) as file:
+            json.dump(checkpoint, file, ensure_ascii=False)
+
+    if args.sample is not None and checkpoint is not None:
+        output_name = checkpoint["output_name"]
+        by_id = {row["prediction_id"]: row for row in predictions}
+        if any(pid not in by_id for pid in checkpoint["sample_ids"]):
+            parser.error("The input no longer contains all predictions in the interrupted sample")
+        predictions = [by_id[pid] for pid in checkpoint["sample_ids"]]
+    elif args.sample is not None:
         sample_name = f"{output_name}_sample"
         previous_samples = list(args.data_dir.glob(f"{sample_name}*.jsonl"))
         sampled_ids = {row["prediction_id"] for path in previous_samples for row in read_jsonl(path)}
@@ -178,6 +197,29 @@ def main():
                or (args.data_dir / f"{output_name}_audit.md").exists()):
             output_name = f"{sample_name}_{next_number}"
             next_number += 1
+
+    if checkpoint is None:
+        completed = {}
+        if args.sample is None:
+            for suffix in ("checked", "rejected"):
+                path = args.data_dir / f"{name}_{suffix}.jsonl"
+                if path.exists():
+                    for row in read_jsonl(path):
+                        row["selection"] = {"label": row.pop("selection_label"),
+                                            "reason": row.pop("selection_reason")}
+                        row["standalone"] = {"label": row.pop("statement_label"),
+                                             "reason": row.pop("statement_reason")}
+                        completed[row["prediction_id"]] = row
+        checkpoint = {"settings": settings, "output_name": output_name, "completed": completed,
+                      "sample_ids": [row["prediction_id"] for row in predictions]
+                      if args.sample is not None else []}
+        save_checkpoint()
+
+    selected_ids = list(dict.fromkeys(row["prediction_id"] for row in predictions))
+    completed = checkpoint["completed"]
+    pending = {row["prediction_id"]: row for row in predictions
+               if row["prediction_id"] not in completed}
+    predictions = list(pending.values())
 
     article_ids = {row["source_article_id"] for row in predictions}
     articles = {}
@@ -223,7 +265,6 @@ def main():
                                reasoning_effort=args.statement_reasoning)
         return {**row, "selection": selection, "standalone": standalone}
 
-    results = []
     for index, row in enumerate(predictions, start=1):
         print(f"[{index}/{len(predictions)}] Evaluating {row['prediction_id']}", flush=True)
         article = articles[row["source_article_id"]]
@@ -238,8 +279,10 @@ def main():
             if revision is not None:
                 revised = prediction_row(article, row["prediction_id"], {**row, **revision})
                 result = grade(revised, article, original_statement=row["statement"])
-        results.append(result)
+        completed[row["prediction_id"]] = result
+        save_checkpoint()
 
+    results = [completed[pid] for pid in selected_ids]
     if args.sample is not None:
         grades_path = args.data_dir / f"{output_name}.jsonl"
         with output_file(grades_path) as file:
@@ -269,6 +312,8 @@ def main():
     write_audit(audit_path, source, results, population=population,
                 selection_reasoning=args.selection_reasoning, statement_reasoning=args.statement_reasoning)
     print(f"Saved evaluation audit to {audit_path}")
+    if args.sample is not None:
+        checkpoint_path.unlink()
 
 
 if __name__ == "__main__":

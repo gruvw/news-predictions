@@ -76,7 +76,8 @@ SCHEMA = object_schema(
 
 
 def prediction_queries(prediction):
-    full_queries, pair_queries, single_queries = [], [], []
+    queries = {3: [], 2: [], 1: []}
+    concepts = {}
     for language, raw_groups in prediction["search_concepts"].items():
         groups = [tuple(dict.fromkeys(term.strip() for term in group if term.strip()))
                   for group in raw_groups or []]
@@ -84,13 +85,12 @@ def prediction_queries(prediction):
         if not groups:
             continue
 
-        full_queries.append((language, groups))
-        if len(groups) == 3:
-            pair_queries.extend((language, pair) for pair in combinations(groups, 2))
+        concepts[language] = [[normalize(term) for term in group] for group in groups]
+        for size in (3, 2):
+            queries[size].extend((language, subset) for subset in combinations(groups, size))
         terms = dict.fromkeys(term for group in groups for term in group)
-        if len(terms) > 1:
-            single_queries.extend((language, ((term,),)) for term in terms)
-    return full_queries, pair_queries, single_queries
+        queries[1].extend((language, ((term,),)) for term in terms)
+    return queries, concepts
 
 
 def normalize(text):
@@ -195,8 +195,8 @@ def rank_passages(article, groups):
 
 
 def resolve_prediction(client, usage, prediction, key, review_model=None):
-    full_queries, pair_queries, single_queries = prediction_queries(prediction)
-    if not full_queries:
+    queries_by_size, concepts = prediction_queries(prediction)
+    if not concepts:
         logger.info("Skipping Impresso search because the prediction has no search concepts")
         return None, "no_candidates", []
 
@@ -210,33 +210,19 @@ def resolve_prediction(client, usage, prediction, key, review_model=None):
                     start, end)
         return None, "no_candidates", []
 
-    windows = [(start, end)]
+    stages = [(start, end, queries_by_size[3], 15)]
+    extended_end = end
     if end < today:
         year = end.year + 1
         retry_end = end.replace(year=year, day=min(end.day, monthrange(year, end.month)[1]))
-        windows.append((end + timedelta(days=1), min(today, retry_end)))
-
-    multi_queries = []
-    for query in full_queries:
-        _, groups = query
-        if len(groups) == 1 and len(groups[0]) == 1:
-            single_queries.append(query)
-        else:
-            multi_queries.append(query)
-
-    multi_passes = [(multi_queries, 15), (pair_queries, 5)] if multi_queries else []
-    search_windows = [(window, multi_passes, False) for window in windows if multi_passes]
-    if single_queries:
-        search_windows.extend((window, [(single_queries, 3)], True) for window in windows)
-
-    concepts = {language: [[normalize(term) for term in group] for group in groups]
-                for language, groups in full_queries}
+        extended_end = min(today, retry_end)
+        stages.append((end + timedelta(days=1), extended_end, queries_by_size[2], 5))
+    stages.append((start, extended_end, queries_by_size[1], 3))
     seen_ids, reprints = set(), set()
     candidate_ids = {}
     pool = []
     assessment = None
     status = "no_candidates"
-    multi_term_hits = False
     downloads = 0
     download_ceiling = MAX_ARTICLE_DOWNLOADS
 
@@ -247,51 +233,38 @@ def resolve_prediction(client, usage, prediction, key, review_model=None):
         downloads += 1
         return True
 
-    for (window_start, window_end), passes, single_term in search_windows:
-        if single_term and multi_term_hits:
-            break
-        if window_start != start:
-            # Before falling back to single terms, also try multi-term queries in the extended window.
-            if status != "inconclusive" and (single_term or multi_term_hits or not single_queries):
-                continue
-            logger.info("Retrying in the extended window %s to %s", window_start, window_end)
-        for queries, limit in passes:
-            if not queries:
-                continue
-            download_ceiling = MAX_ARTICLE_DOWNLOADS
-            if queries is multi_queries and pair_queries and window_start == start:
-                # Leave four downloads for the pair-query pass if the first pass is inconclusive.
-                download_ceiling -= 4
-            candidates, found_hits = find_candidates(
-                client, usage, prediction, queries, limit, window_start, window_end, seen_ids, reprints,
-                allow_download,
-            )
-            if not single_term:
-                multi_term_hits |= found_hits
-            if found_hits and status == "no_candidates":
-                status = "no_transcript"
-            if not candidates:
-                continue
-            new_passages = []
-            for article in candidates:
-                candidate_ids[article["article_id"]] = None
-                new_passages.extend(rank_passages(article, concepts[article["language"]]))
-            # Give each broader search room to introduce evidence into the existing pool.
-            selected = sorted(new_passages, key=lambda pair: pair[0], reverse=True)[:2]
-            pool.extend(new_passages)
-            ranked = selected + sorted((pair for pair in pool if pair not in selected),
-                                       key=lambda pair: pair[0], reverse=True)[:8 - len(selected)]
-            passages = sorted((passage for _, passage in ranked),
-                              key=lambda passage: passage["publication_date"])
-            assessment = resolve(prediction, passages, key)
-            if review_model and assessment["resolution_confidence"] == "low":
-                assessment = resolve(prediction, passages, key, review_model)
-            result = assessment.pop("resolution")
-            if result is not None:
-                return {**assessment, **result}, "resolved", list(candidate_ids)
-            status = "inconclusive"
-            if assessment["resolution_reason"] == "claim_mismatch":
-                return assessment, status, list(candidate_ids)
+    stages = [stage for stage in stages if stage[2]]
+    for index, (window_start, window_end, queries, limit) in enumerate(stages, start=1):
+        # Reserve two download slots for each later stage.
+        download_ceiling = MAX_ARTICLE_DOWNLOADS - 2 * (len(stages) - index)
+        candidates, found_hits = find_candidates(
+            client, usage, prediction, queries, limit, window_start, window_end, seen_ids, reprints,
+            allow_download,
+        )
+        if found_hits and status == "no_candidates":
+            status = "no_transcript"
+        if not candidates:
+            continue
+        new_passages = []
+        for article in candidates:
+            candidate_ids[article["article_id"]] = None
+            new_passages.extend(rank_passages(article, concepts[article["language"]]))
+        # Give each broader search room to introduce evidence into the existing pool.
+        selected = sorted(new_passages, key=lambda pair: pair[0], reverse=True)[:2]
+        pool.extend(new_passages)
+        ranked = selected + sorted((pair for pair in pool if pair not in selected),
+                                   key=lambda pair: pair[0], reverse=True)[:8 - len(selected)]
+        passages = sorted((passage for _, passage in ranked),
+                          key=lambda passage: passage["publication_date"])
+        assessment = resolve(prediction, passages, key)
+        if review_model and assessment["resolution_confidence"] == "low":
+            assessment = resolve(prediction, passages, key, review_model)
+        result = assessment.pop("resolution")
+        if result is not None:
+            return {**assessment, **result}, "resolved", list(candidate_ids)
+        status = "inconclusive"
+        if assessment["resolution_reason"] == "claim_mismatch":
+            return assessment, status, list(candidate_ids)
     return assessment, status, list(candidate_ids)
 
 
@@ -347,17 +320,6 @@ def load_outcomes(path):
                 rewrite = True
                 break
             rewrite |= not terminated
-            if "resolution" in row:
-                rewrite = True
-                result = row.pop("resolution")
-                # Old no_candidates rows could also mean no_transcript, and old quote checks
-                # could reject otherwise usable evidence.
-                if row["status"] in ("no_candidates", "invalid_evidence"):
-                    continue
-                row.update(dict.fromkeys(OUTCOME_FIELDS))
-                if result is not None:
-                    result["outcome"] = bool(result["outcome"])
-                    row.update(result)
             completed[row["prediction_id"]] = row
     if rewrite:
         with output_file(path) as file:
@@ -376,10 +338,6 @@ def write_dataset(path, predictions, completed):
             if outcome is None or outcome["status"] != "resolved":
                 continue
             row = {**prediction, **outcome, "binary_outcome": str(outcome["outcome"]).lower()}
-            if "statement" not in prediction:
-                confidence = prediction["uncertainty"]
-                row.update(statement=prediction["prediction_resolution"],
-                           confidence=None if confidence == "unclear" else confidence)
             writer.writerow({field: row[field] for field in FIELDS})
             count += 1
     return count

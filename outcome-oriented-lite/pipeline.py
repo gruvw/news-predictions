@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import os
 import re
 import sys
@@ -108,8 +109,29 @@ def impresso_client():
     )
 
 
+def retry_impresso(request, *args, **kwargs):
+    from time import sleep
+
+    from impresso.api_client.errors import UnexpectedStatus
+    from impresso.util.error import ImpressoError
+
+    delay = 60
+    while True:
+        try:
+            return request(*args, **kwargs)
+        except (ImpressoError, UnexpectedStatus) as error:
+            status = error.error.status if isinstance(error, ImpressoError) else error.status_code
+            if status not in (418, 429):
+                raise
+            logging.getLogger(__name__).warning(
+                "Impresso HTTP %d after SDK retries; retrying the same request in %ds", status, delay,
+            )
+            sleep(delay)
+            delay = min(delay * 2, 300)
+
+
 def search(client, usage, **query):
-    result = client.search.find(**query)
+    result = retry_impresso(client.search.find, **query)
     usage.record("search_results", len(result.raw["data"]))
     return result
 
@@ -158,7 +180,7 @@ def article_from_hit(client, usage, hit, *, allow_download=None):
         if allow_download is not None and not allow_download():
             raise ArticleDownloadLimitReached
         print(f"Downloading {hit['id']}", flush=True)
-        item = client.content_items.get(hit["id"])
+        item = retry_impresso(client.content_items.get, hit["id"])
         usage.record("item_fetches", 1)
         hit = {**hit, **item.raw}
         info = hit.get("text") or {}

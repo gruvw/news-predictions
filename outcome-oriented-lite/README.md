@@ -49,9 +49,7 @@ The evaluator leaves the unchecked input intact and writes `predictions_checked.
 
 ## Resolve outcomes
 
-The resolver reads `predictions_checked.jsonl` and searches Impresso from the day after publication or a later `search_start`. A missing `search_end` defaults to today. If the initial search is inconclusive, it can search up to one year beyond the original window, through today at the latest.
-
-In each selected language, it starts with all concept groups, then tries pairs where available and individual terms as needed. It ranks OCR passages with RapidFuzz, checks the evidence against the original prediction quote, and verifies that cited excerpts appear in the supplied passages. Conditional forecasts require evidence that the condition was met before they can be resolved.
+The resolver reads `predictions_checked.jsonl` and searches Impresso in three stages: three concept groups in the primary window, two groups in the extension, then individual terms across the available date range. See the [resolver flowchart](resolve_outcomes_flow.md) for the exact windows, fallback rules, and evidence checks.
 
 `outcomes.jsonl` records each check, with a status of `resolved`, `inconclusive`, `no_candidates`, or `no_transcript`, plus candidate IDs, diagnostics, and any evidence. Reruns skip saved prediction IDs. `dataset.csv` includes resolved predictions and their principal evidence. `true` means the forecast held and `false` means the evidence contradicted it. The outcome date uses the precision supported by the evidence and is blank when unknown.
 
