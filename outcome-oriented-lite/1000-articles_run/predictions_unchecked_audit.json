@@ -1,0 +1,20 @@
+{
+  "by_seed_query_family": {
+    "forecast_frame": {
+      "article_count": 247,
+      "prediction_count": 129
+    },
+    "likelihood_and_future": {
+      "article_count": 244,
+      "prediction_count": 172
+    },
+    "long_horizon": {
+      "article_count": 245,
+      "prediction_count": 81
+    },
+    "modal_or_future_form_and_calendar": {
+      "article_count": 264,
+      "prediction_count": 182
+    }
+  }
+}
