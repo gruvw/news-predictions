@@ -210,7 +210,7 @@ def object_schema(**properties):
             "additionalProperties": False}
 
 
-def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="high"):
+def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="high", audit=None):
     request = Request(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -232,4 +232,8 @@ def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effo
              for part in item["content"] if part["type"] == "output_text"]
     if not parts:
         raise RuntimeError(f"OpenAI response {raw['id']} did not return structured text")
-    return json.loads("".join(parts))
+    response_text = "".join(parts)
+    if audit is not None:
+        audit.update(prompt=instructions, input=payload, schema=schema, response=response_text,
+                     model=model, reasoning_effort=reasoning_effort)
+    return json.loads(response_text)
