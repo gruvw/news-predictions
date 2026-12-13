@@ -210,7 +210,7 @@ def object_schema(**properties):
             "additionalProperties": False}
 
 
-def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="low"):
+def ask_model(key, instructions, payload, schema, *, model=MODEL, reasoning_effort="high"):
     request = Request(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},

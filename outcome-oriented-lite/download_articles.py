@@ -10,8 +10,8 @@ from pipeline import (UsageCounter, cached_article, data_parser, impresso_client
 
 
 LANGUAGES = ("fr", "de", "en")
-TARGET_ARTICLES = 100
-YEARS = range(1800, 2000)
+TARGET_ARTICLES = 1000
+YEARS = range(1732, 2022)
 PAGE_SIZE = 20
 RESULT_WINDOW = 100
 MIN_ARTICLE_CHARS = 200
