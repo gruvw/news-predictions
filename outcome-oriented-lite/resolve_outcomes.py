@@ -1,17 +1,34 @@
 """Resolve checked questions by drafting and independently reviewing outcome sentences."""
 
+import csv
+import json
 import logging
+import re
+import unicodedata
 from calendar import monthrange
 from collections import Counter
 from datetime import date, timedelta
+from functools import reduce
+from itertools import combinations, zip_longest
+from operator import and_
 
-from pipeline import (MODEL, OPTIONAL_STRING, STRING, UsageCounter, ask_model, credential,
-                      data_parser, impresso_client, object_schema, read_jsonl, write_jsonl_row)
-from resolve_outcomes import (MAX_ARTICLE_DOWNLOADS, OUTCOME_FIELDS, find_candidates, load_outcomes,
-                              prediction_queries, rank_passages, write_dataset)
+from rapidfuzz.fuzz import partial_ratio
+
+from pipeline import (MODEL, OPTIONAL_STRING, STRING, ArticleDownloadLimitReached, UsageCounter,
+                      ask_model, cached_article, credential, data_parser, impresso_client,
+                      object_schema, output_file, read_jsonl, search, write_jsonl_row)
 
 
 logger = logging.getLogger(__name__)
+MAX_ARTICLE_DOWNLOADS = 10
+OUTCOME_FIELDS = (
+    "outcome", "outcome_date", "outcome_article_id", "outcome_quote", "outcome_resolution",
+)
+FIELDS = (
+    "source_article_id", "prediction_date", "prediction_quote", "statement", "confidence",
+    "binary_outcome", "resolution_confidence", "outcome_date", "outcome_article_id",
+    "outcome_quote", "outcome_resolution", "resolution_notes",
+)
 
 DRAFT_REASONING = "high"
 REVIEW_REASONING = "low"
@@ -106,6 +123,125 @@ def assess_outcome(question, passages, key, correction=None):
     return {**evidence, **review, "outcome_resolution": sentence, "resolution_reason": reason}
 
 
+def prediction_queries(prediction):
+    queries = {3: [], 2: [], 1: []}
+    concepts = {}
+    for language, raw_groups in prediction["search_concepts"].items():
+        groups = [tuple(dict.fromkeys(term.strip() for term in group if term.strip()))
+                  for group in raw_groups or []]
+        groups = tuple(dict.fromkeys(group for group in groups if group))
+        if not groups:
+            continue
+
+        concepts[language] = [[normalize(term) for term in group] for group in groups]
+        for size in (3, 2):
+            queries[size].extend((language, subset) for subset in combinations(groups, size))
+        terms = dict.fromkeys(term for group in groups for term in group)
+        queries[1].extend((language, ((term,),)) for term in terms)
+    return queries, concepts
+
+
+def normalize(text):
+    text = re.sub(r"(?<=\w)[-\u00ad][ \t]*\r?\n[ \t]*(?=\w)", "", text)
+    text = unicodedata.normalize("NFKD", text.casefold().replace("\u00ad", ""))
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return " ".join(re.findall(r"\w+", text))
+
+
+def find_candidates(client, usage, prediction, queries, limit, start, end, seen_ids, reprints,
+                    allow_download):
+    from impresso import AND, OR, DateRange
+    from impresso.api_client.errors import UnexpectedStatus
+    from impresso.util.error import ImpressoError
+
+    date_range = DateRange(start, end)
+    start_date, end_date = start.isoformat(), end.isoformat()
+    query_hits = []
+    for language, groups in queries:
+        if len(groups) == 1 and len(groups[0]) == 1:
+            term = groups[0][0]
+        else:
+            group_terms = [OR(*group) if len(group) > 1 else AND(group[0]) for group in groups]
+            term = reduce(and_, group_terms)
+        logger.info("Searching Impresso for %s from %s to %s (language %s)",
+                    " AND ".join(f"({' OR '.join(group)})" for group in groups), start, end, language)
+        results = search(client, usage, term=term, language=language,
+                         date_range=date_range, order_by="-relevance", limit=limit,
+                         with_text_contents=False)
+        query_hits.append([(hit, language) for hit in results.raw["data"]])
+
+    hits = {}
+    # Give each relevance-ranked query a turn before taking its next hit.
+    for rank in zip_longest(*query_hits):
+        for hit, language in filter(None, rank):
+            hits.setdefault(hit["id"], (hit, language))
+
+    candidates = []
+    for article_id, (hit, language) in hits.items():
+        title = (hit.get("text") or {}).get("title") or ""
+        if (article_id in seen_ids or article_id == prediction["source_article_id"]
+                or "[redacted]" in title.casefold()):
+            continue
+        seen_ids.add(article_id)
+        normalized_title = normalize(title)
+        publication_date = ((hit.get("meta") or {}).get("date") or "")[:10]
+        reprint = None
+        if publication_date and len(normalized_title) >= 24 and len(normalized_title.split()) >= 3:
+            reprint = (language, publication_date, normalized_title)
+        if reprint in reprints:
+            continue
+        try:
+            article = cached_article(client, usage, hit, allow_download=allow_download)
+        except ArticleDownloadLimitReached:
+            seen_ids.remove(article_id)
+            continue
+        except (ImpressoError, UnexpectedStatus) as error:
+            status = error.error.status if isinstance(error, ImpressoError) else error.status_code
+            if status not in (403, 404, 410, 422) and not 500 <= status < 600:
+                raise
+            logger.info("Could not download %s (Impresso HTTP %d)", article_id, status)
+            continue
+        if not article or not start_date <= article["publication_date"] <= end_date:
+            continue
+        title = article.get("title") or ""
+        transcript = article["text"]
+        if ("[redacted]" in title.casefold() or not transcript.strip()
+                or "[redacted]" in transcript.casefold()):
+            continue
+        if reprint is not None:
+            reprints.add(reprint)
+        candidates.append({**article, "language": language})
+    return candidates, bool(hits)
+
+
+def rank_passages(article, groups):
+    transcript = article["text"]
+    words = list(re.finditer(r"\S+", transcript))
+    ranked = []
+    for start in range(0, len(words), 250):
+        end = min(start + 300, len(words))
+        text = transcript[words[start].start():words[end - 1].end()]
+        normalized = f" {normalize(text)} "
+        # Credit each concept once, using its best-matching variant.
+        score = 0
+        for group in groups:
+            if any(term and f" {term} " in normalized for term in group):
+                score += 100
+            else:
+                score += max((partial_ratio(term, normalized) for term in group if len(term) >= 5),
+                             default=0)
+        ranked.append((score, {
+            "article_id": article["article_id"],
+            "publication_date": article["publication_date"],
+            "language": article["language"],
+            "title": article.get("title"),
+            "text": text,
+        }))
+        if end == len(words):
+            break
+    return sorted(ranked, key=lambda pair: pair[0], reverse=True)[:2]
+
+
 def resolve_prediction(client, usage, prediction, key):
     queries_by_size, concepts = prediction_queries(prediction)
     if not concepts:
@@ -179,6 +315,49 @@ def resolve_prediction(client, usage, prediction, key):
             return assessment, "resolved", candidate_ids
         status = "inconclusive"
     return assessment, status, candidate_ids
+
+
+def load_outcomes(path):
+    completed = {}
+    if not path.exists():
+        return completed
+
+    rewrite = False
+    with path.open("rb") as file:
+        for line in file:
+            if not line.strip():
+                continue
+            terminated = line.endswith(b"\n")
+            try:
+                row = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                if terminated:
+                    raise
+                logger.warning("Discarding an incomplete final row in %s", path)
+                rewrite = True
+                break
+            rewrite |= not terminated
+            completed[row["prediction_id"]] = row
+    if rewrite:
+        with output_file(path) as file:
+            for row in completed.values():
+                write_jsonl_row(file, row)
+    return completed
+
+
+def write_dataset(path, predictions, completed):
+    count = 0
+    with output_file(path) as file:
+        writer = csv.DictWriter(file, fieldnames=FIELDS)
+        writer.writeheader()
+        for prediction_id, prediction in predictions.items():
+            outcome = completed.get(prediction_id)
+            if outcome is None or outcome["status"] != "resolved":
+                continue
+            row = {**prediction, **outcome, "binary_outcome": str(outcome["outcome"]).lower()}
+            writer.writerow({field: row[field] for field in FIELDS})
+            count += 1
+    return count
 
 
 def main():
