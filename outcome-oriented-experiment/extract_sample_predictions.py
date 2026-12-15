@@ -334,7 +334,7 @@ def main():
     load_dotenv(HERE.parent / ".env", override=True)
     if args.limit < 0 or args.min_chars < 1 or not 0 < args.budget_usd < float("inf"):
         parser.error("limit must be nonnegative; min-chars and budget must be positive and finite")
-    seeds = seed_groups(HERE.parent / "outcome-oriented-lite" / "impresso_prediction_seed_queries.py")
+    seeds = seed_groups(HERE.parent / "impresso-search" / "impresso_prediction_seed_queries.py")
     definition = (HERE / "target_predictions_def.md").read_text(encoding="utf-8")
     instructions = PROMPT + "\nTARGET DEFINITION:\n" + definition
     config = dict(model=MODEL, instructions=instructions, schema=SCHEMA,

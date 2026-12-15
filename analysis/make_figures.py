@@ -5,8 +5,8 @@ Usage (from the repository root):
     python analysis/make_figures.py
 
 Inputs (read-only):
-- First pipeline: llm/predictions.csv (3,473 predictions, DeepSeek extraction).
-- Method A (Impresso outcome search): outcome-oriented-lite/1000-articles_run/.
+- First pipeline: llm-extraction/predictions.csv (3,473 predictions, DeepSeek extraction).
+- Method A (Impresso outcome search): impresso-search/1000-articles_run/.
 - Method B (web outcome search): web-search/, the input sheet Pred_sorted_by_dates.xlsx and the
   resolved results Resolutions_70.xlsx.
 
@@ -34,7 +34,7 @@ from matplotlib.ticker import FuncFormatter, PercentFormatter  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "analysis" / "figures"
-METHOD_A_DIR = "outcome-oriented-lite/1000-articles_run"
+METHOD_A_DIR = "impresso-search/1000-articles_run"
 METHOD_B_DIR = REPO / "web-search"
 # Web_Search_Resolution.py was run in batches over rows of Pred_sorted_by_dates.xlsx (sorted
 # newest first). Its last batch ends at row 1101, so rows 2-1101 (the first 1,100 predictions)
@@ -125,7 +125,7 @@ def year_of(article_id):
 
 
 def load_first_pipeline():
-    with open(REPO / "llm" / "predictions.csv", encoding="utf-8") as f:
+    with open(REPO / "llm-extraction" / "predictions.csv", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 

@@ -17,13 +17,13 @@ From the repository root:
 
 ```powershell
 # Free preview: deterministic selection, one article per query/language first.
-python outcome-oriented/extract_sample_predictions.py --output outcome-oriented/prediction_sample/extraction_v2
+python outcome-oriented-experiment/extract_sample_predictions.py --output outcome-oriented-experiment/prediction_sample/extraction_v2
 
 # Revised 12-article pilot, separate from the original translation-only pilot.
-python outcome-oriented/extract_sample_predictions.py --run --output outcome-oriented/prediction_sample/extraction_v2
+python outcome-oriented-experiment/extract_sample_predictions.py --run --output outcome-oriented-experiment/prediction_sample/extraction_v2
 
 # AFTER reviewing the pilot: process the remaining unattempted articles.
-python outcome-oriented/extract_sample_predictions.py --run --limit 208 --output outcome-oriented/prediction_sample/extraction_v2
+python outcome-oriented-experiment/extract_sample_predictions.py --run --limit 208 --output outcome-oriented-experiment/prediction_sample/extraction_v2
 ```
 
 The pilot selection covers the available query groups; it is not a representative
@@ -32,8 +32,9 @@ The complete article, publication date, target definition and extraction prompt
 are submitted together. Existing cue vocabularies are compared locally without
 additional LLM calls. One response supplies all
 predictions, self-contained English statements, eligibility reasons and linguistic
-cues. A statement names subjects from the article and resolves relative dates when
-the evidence permits; it is not a literal translation or an outcome verdict.
+cues. This normalization names subjects from the article and turns relative dates into
+calendar dates when the evidence permits; it is not a literal translation or an
+outcome verdict.
 Attribution and uncertainty are kept in `predictor` and `confidence`. Negation,
 conditions and thresholds stay in the statement. No deadline is invented.
 Quotations are limited to 600 characters and are saved as exact OCR substrings,
@@ -58,8 +59,8 @@ old files in the shared library cannot silently re-enter the LLM batch.
 Run a fresh retrieval round before scaling extraction:
 
 ```powershell
-python outcome-oriented/download_articles.py --min-chars 200 --seed 43
-python outcome-oriented/extract_sample_predictions.py --min-chars 200 --output outcome-oriented/prediction_sample/extraction_v2
+python outcome-oriented-experiment/download_articles.py --min-chars 200 --seed 43
+python outcome-oriented-experiment/extract_sample_predictions.py --min-chars 200 --output outcome-oriented-experiment/prediction_sample/extraction_v2
 ```
 
 The different seed samples different pages; valid existing articles can still be
@@ -110,7 +111,7 @@ Once review is complete, request application of the reviewed cues (for example,
 "Apply the accepted cues from extraction_v2 and summarize query quality"). That is
 a separate step: inspect linked prediction decisions and article notes, exclude
 unavailable articles from precision denominators, and edit the active
-[seed-query file](../outcome-oriented-lite/impresso_prediction_seed_queries.py) with approved changes.
+[seed-query file](../impresso-search/impresso_prediction_seed_queries.py) with approved changes.
 Keep the original round snapshots unchanged. Then download a new small round with
 those queries and evaluate its additional yield. If the extraction prompt needs
 fixing, make those changes and validate another pilot before continuing at scale.
@@ -142,7 +143,7 @@ retry switch: avoid unintentionally rebilling uncertain requests. To deliberatel
 rerun a pilot after refining the prompt, use a new `--output` directory and budget.
 An HTTP 401 means the configured key was rejected; fix the key in `.env` and use
 a fresh output directory for the pilot (for example `--output
-outcome-oriented/prediction_sample/extraction_pilot`). A failed request does not
+outcome-oriented-experiment/prediction_sample/extraction_pilot`). A failed request does not
 establish any negative extraction result. Unknown billing still retains a local
 reservation; `charged_or_reserved_usd` is deliberately not a billing receipt.
 Changes to the definition, prompt, minimum-size filter or model configuration are
@@ -163,7 +164,7 @@ current seed vocabulary when CSVs are exported.
    suggest a useful new combination. Case-insensitive string comparison is only
    a convenience, not a semantic novelty check.
 3. Add approved operands to the appropriate vocabulary in
-   [impresso_prediction_seed_queries.py](../outcome-oriented-lite/impresso_prediction_seed_queries.py).
+   [impresso_prediction_seed_queries.py](../impresso-search/impresso_prediction_seed_queries.py).
    Test novel AND/OR combinations as separate, uniquely named query families.
    Start broad cues such as modals in combination with temporal/forecast frames.
    Keep the previous retrieval round's `seed_queries.py` snapshot unchanged.
@@ -180,5 +181,5 @@ No seed queries are changed automatically. Cue proposal and review require no
 extra LLM calls. Offline guardrail checks:
 
 ```powershell
-python -m unittest discover -s outcome-oriented -p test_extract_sample_predictions.py
+python -m unittest discover -s outcome-oriented-experiment -p test_extract_sample_predictions.py
 ```

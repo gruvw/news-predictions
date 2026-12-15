@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-EXISTING = ROOT / "outcome-oriented"
+EXISTING = ROOT / "outcome-oriented-experiment"
 DATA = HERE / "data"
 ARTICLE_CACHE = DATA / "articles"
 MODEL = "gpt-6-luna"

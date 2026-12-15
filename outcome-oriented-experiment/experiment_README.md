@@ -3,7 +3,7 @@
 Use **prediction_experiment.py** as the entry point. It defaults to a free,
 read-only preview. It reuses saved articles and paid responses, independently
 reviews extraction with the frozen method, applies the single approved query
-change and stops after the comparison. It never resolves historical outcomes.
+change and stops after the comparison. It never verifies historical outcomes.
 
 The corrected scope is **at least 100 eligible articles per cohort**. All compatible
 attempted/processed work is retained even if a cohort exceeds its target. Eligible
@@ -15,7 +15,7 @@ Failed, pending and unresolved articles never become negative observations.
 Python 3.10+; standard library plus the two pinned direct dependencies:
 
 ```sh
-python -m pip install -r outcome-oriented/requirements.txt
+python -m pip install -r outcome-oriented-experiment/requirements.txt
 ```
 
 Copy the entries in [.env.example](./.env.example) to the repository root `.env`.
@@ -26,13 +26,13 @@ so another working directory is also supported using the script's full path.
 
 ```sh
 # Free preview: no writes, credentials or network.
-python outcome-oriented/prediction_experiment.py
+python outcome-oriented-experiment/prediction_experiment.py
 
 # Local recovery, additive scope migration, manifests, CSVs and report; no network.
-python outcome-oriented/prediction_experiment.py --prepare
+python outcome-oriented-experiment/prediction_experiment.py --prepare
 
 # Run/resume within the saved Impresso caps and a cumulative $2 LLM cap.
-python outcome-oriented/prediction_experiment.py --run --budget-usd 2
+python outcome-oriented-experiment/prediction_experiment.py --run --budget-usd 2
 ```
 
 Do not run the last command until the offline preparation is reviewed. The saved
@@ -50,7 +50,7 @@ unbuffered progress on Windows, use:
 
 ```powershell
 $env:PYTHONIOENCODING = "utf-8"
-python -u outcome-oriented/prediction_experiment.py --run --budget-usd 3 --fetch-limit 450
+python -u outcome-oriented-experiment/prediction_experiment.py --run --budget-usd 3 --fetch-limit 450
 ```
 
 These are the approved cumulative limits for the current comparison. The report
@@ -191,9 +191,9 @@ minimal code bundle, preserve this structure:
 ```text
 project/
   impresso_quota.py
-  outcome-oriented-lite/
+  impresso-search/
     impresso_prediction_seed_queries.py
-  outcome-oriented/
+  outcome-oriented-experiment/
     prediction_experiment.py
     extract_sample_predictions.py
     download_articles.py
@@ -209,7 +209,7 @@ checkpoint, manifest, calibration, approval, report or usage-counter file is nee
 for a new experiment. Set new credentials in the root `.env`; do not copy secrets.
 
 Copy each source JSON unchanged to
-`outcome-oriented/prediction_sample/fresh/articles/<article-id>.json`. Each must
+`outcome-oriented-experiment/prediction_sample/fresh/articles/<article-id>.json`. Each must
 retain its Impresso `id`, `meta.date`, `text.langCode` (or original language),
 `text.itemType`, and complete OCR `text.content`. Missing/redacted/short text is
 excluded. The whole `fresh/` directory is ignored by Git. Without old retrieval
@@ -227,16 +227,16 @@ Once prepared, settings and methodology are frozen; do not edit seeds mid-run.
 From the new project's root (repeat these explicit paths on every command):
 
 ```sh
-python -m pip install -r outcome-oriented/requirements.txt
+python -m pip install -r outcome-oriented-experiment/requirements.txt
 
 # Free preview. no_import must be absent or empty, including annotation CSVs.
-python outcome-oriented/prediction_experiment.py --sample outcome-oriented/prediction_sample/fresh --existing outcome-oriented/prediction_sample/fresh/no_import --output outcome-oriented/prediction_sample/fresh/experiment
+python outcome-oriented-experiment/prediction_experiment.py --sample outcome-oriented-experiment/prediction_sample/fresh --existing outcome-oriented-experiment/prediction_sample/fresh/no_import --output outcome-oriented-experiment/prediction_sample/fresh/experiment
 
 # Optional free freezing/export; run only after choosing starting seeds/method.
-python outcome-oriented/prediction_experiment.py --prepare --sample outcome-oriented/prediction_sample/fresh --existing outcome-oriented/prediction_sample/fresh/no_import --output outcome-oriented/prediction_sample/fresh/experiment
+python outcome-oriented-experiment/prediction_experiment.py --prepare --sample outcome-oriented-experiment/prediction_sample/fresh --existing outcome-oriented-experiment/prediction_sample/fresh/no_import --output outcome-oriented-experiment/prediction_sample/fresh/experiment
 
 # Paid extraction/review; choose the cumulative cap after reading the preview.
-python outcome-oriented/prediction_experiment.py --run --budget-usd 3 --sample outcome-oriented/prediction_sample/fresh --existing outcome-oriented/prediction_sample/fresh/no_import --output outcome-oriented/prediction_sample/fresh/experiment
+python outcome-oriented-experiment/prediction_experiment.py --run --budget-usd 3 --sample outcome-oriented-experiment/prediction_sample/fresh --existing outcome-oriented-experiment/prediction_sample/fresh/no_import --output outcome-oriented-experiment/prediction_sample/fresh/experiment
 ```
 
 The last command is an example cap, not an estimate or authorization for a separate
@@ -266,7 +266,7 @@ at proposal generation; a fresh ledger does not remove that code restriction.
 ## Offline checks
 
 ```sh
-python -m unittest discover -s outcome-oriented -p "test_*.py"
+python -m unittest discover -s outcome-oriented-experiment -p "test_*.py"
 ```
 
 All APIs are mocked. Tests cover budgets, cache/recovery, scope migration,

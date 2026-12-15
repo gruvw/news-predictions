@@ -219,15 +219,19 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-llm/articles/**
-outcome-oriented/prediction_sample/articles/**
-outcome-oriented/prediction_sample/experiment*/
-outcome-oriented/prediction_sample/extraction*/checkpoint.json
-outcome-oriented/prediction_sample/extraction*/checkpoint.tmp
+llm-extraction/articles/**
+outcome-oriented-experiment/prediction_sample/articles/**
+outcome-oriented-experiment/prediction_sample/experiment*/
+outcome-oriented-experiment/prediction_sample/extraction*/checkpoint.json
+outcome-oriented-experiment/prediction_sample/extraction*/checkpoint.tmp
 
 # Independent fresh experiment: private article text and request evidence.
-outcome-oriented/prediction_sample/fresh/
-outcome-oriented-lite/data/
+outcome-oriented-experiment/prediction_sample/fresh/
+impresso-search/data/
 
 # Office lock files
 ~$*
+
+# Local Impresso usage counter (written by impresso_quota.py)
+impresso_usage.json
+impresso_usage.tmp

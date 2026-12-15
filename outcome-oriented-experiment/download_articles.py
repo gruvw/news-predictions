@@ -1,7 +1,7 @@
 """Download the step-2 pilot using the prediction seed queries.
 
 Install: pip install impresso
-Run from the repository root: python outcome-oriented/download_articles.py
+Run from the repository root: python outcome-oriented-experiment/download_articles.py
 On first connection, Impresso requests an API token.
 
 Defaults: all years, 20 articles per family/language, up to 240 unique articles.
@@ -37,8 +37,8 @@ from pathlib import Path
 
 from impresso import connect
 
-# The seed queries are shared with the final pipeline and live in outcome-oriented-lite/.
-SEEDS = Path(__file__).resolve().parent.parent / "outcome-oriented-lite" / "impresso_prediction_seed_queries.py"
+# The seed queries are shared with the final pipeline and live in impresso-search/.
+SEEDS = Path(__file__).resolve().parent.parent / "impresso-search" / "impresso_prediction_seed_queries.py"
 sys.path.insert(0, str(SEEDS.parent))
 from impresso_prediction_seed_queries import iter_queries
 
