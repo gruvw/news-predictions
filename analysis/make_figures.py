@@ -54,7 +54,7 @@ plt.rcParams.update({
     "axes.linewidth": 0.6, "xtick.color": INK_2, "ytick.color": INK_2, "xtick.major.width": 0.6,
     "ytick.major.width": 0.6, "axes.spines.top": False, "axes.spines.right": False,
     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "axes.axisbelow": True,
-    "legend.frameon": False, "figure.dpi": 100, "savefig.dpi": 200, "savefig.bbox": "tight",
+    "legend.frameon": False, "figure.dpi": 100, "savefig.dpi": 300, "savefig.bbox": "tight",
     "figure.facecolor": "white", "axes.facecolor": "white",
 })
 
@@ -194,36 +194,50 @@ def fig_funnel(a, b, summary):
                 ("Articles with at least one prediction", with_pred),
                 ("Predictions extracted (gpt-6-luna)", len(a["unchecked"])),
                 ("Predictions passing the evaluator", len(a["checked"])),
-                ("Predictions with candidate articles", searched_a)]
+                ("Predictions with candidate articles", searched_a),
+                ("Outcome resolved", sum(out_a.values()))]
     stages_b = [("Predictions of the first pipeline", 3473),
                 ("Selected (verifiable, not 'certain')", len(b["selected"])),
-                ("Processed with web search", len(b["processed"]))]
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"wspace": 0.95})
-    for ax, title, stages, outcome, order in (
-            (axes[0], "Method A: Impresso search (1'000-article run)", stages_a, out_a, ["true", "false"]),
-            (axes[1], "Method B: web search (first-pipeline predictions)", stages_b, out_b,
+                ("Processed with web search", len(b["processed"])),
+                ("Outcome resolved", sum(out_b.values()))]
+    fig, axes = plt.subplots(2, 2, figsize=(10.5, 4.6),
+                             gridspec_kw={"wspace": 0.95, "hspace": 0.6, "height_ratios": [5, 1]})
+    for col, title, stages, outcome, order in (
+            (0, "Method A: Impresso search (1'000-article run)", stages_a, out_a, ["true", "false"]),
+            (1, "Method B: web search (first-pipeline predictions)", stages_b, out_b,
              ["true", "partly true", "false"])):
-        labels = [s for s, _ in stages] + ["Outcome resolved"]
-        y = range(len(labels))[::-1]
+        ax = axes[0, col]
+        y = list(range(len(stages)))[::-1]
         top = max(v for _, v in stages)
-        for yi, (_, v) in zip(y, stages):
-            ax.barh(yi, v, color=STAGE, height=0.62)
-            bar_label(ax, v + top * 0.015, yi, fmt_int(v))
-        left = 0
-        for key in order:
-            n = outcome.get(key, 0)
-            ax.barh(y[-1], n, left=left, color=OUTCOME_COLORS[key], height=0.62,
-                    edgecolor="white", linewidth=1, label=f"{key} ({n})")
-            left += n
-        split = ", ".join(f"{outcome.get(k, 0)} {k}" for k in order)
-        bar_label(ax, left + top * 0.015, y[-1], f"{left} ({left / stages[-1][1]:.1%} of the step above):\n{split}")
-        ax.set_yticks(list(y), labels)
+        for i, (yi, (_, v)) in enumerate(zip(y, stages)):
+            last = i == len(stages) - 1
+            ax.barh(yi, v, color=BLUE if last else STAGE, height=0.62)
+            text = fmt_int(v) if not last else f"{v} ({v / stages[-2][1]:.1%} of the step above)"
+            bar_label(ax, v + top * 0.015, yi, text)
+        ax.set_yticks(y, [s for s, _ in stages])
         ax.set_title(title)
         ax.grid(axis="y", visible=False)
         ax.set_xlim(0, top * 1.35)
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: fmt_int(int(v))))
-        ax.legend(loc="lower right", bbox_to_anchor=(1.0, 0.18), fontsize=8, title="Outcome",
-                  title_fontsize=8)
+        # Outcome split of the resolved predictions, on its own 100% scale so it stays readable.
+        ax = axes[1, col]
+        total = sum(outcome.values())
+        left = 0
+        for key in order:
+            n = outcome.get(key, 0)
+            ax.barh(0, n / total, left=left, color=OUTCOME_COLORS[key], height=0.8, edgecolor="white",
+                    linewidth=1.5, label=key)
+            ax.text(left + n / total / 2, 0, str(n), ha="center", va="center", fontsize=8,
+                    color="white", fontweight="bold")
+            left += n / total
+        ax.set_xlim(0, 1)
+        ax.set_yticks([])
+        ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        ax.tick_params(axis="x", labelsize=7)
+        ax.grid(axis="y", visible=False)
+        ax.spines["left"].set_visible(False)
+        ax.set_title(f"Outcome of the {total} resolved predictions", fontsize=9, fontweight="normal")
+        ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8, handlelength=1.2)
     save(fig, "1_pipeline_funnel.png")
     summary["funnel"] = {"method_a": dict(stages_a) | {"resolved": dict(out_a)},
                          "method_b": dict(stages_b) | {"resolved": dict(out_b)}}
@@ -263,40 +277,31 @@ def fig_horizon(first, summary):
     bins = [(0, 1, "same day"), (1, 8, "1 to 7 days"), (8, 32, "8 days to 1 month"),
             (32, 92, "1 to 3 months"), (92, 366, "3 months to 1 year"), (366, 731, "1 to 2 years"),
             (731, 1827, "2 to 5 years"), (1827, 3653, "5 to 10 years"), (3653, 10 ** 9, "over 10 years")]
-    series = {"Federal Gazette": Counter(), "Newspapers": Counter()}
-    negative = Counter()
+    counts = Counter()
     hs = []
     for p in first:
         h = horizon_days(p["publication_date"], p["resolution_date"])
         if h is None:
             continue
         hs.append(h)
-        key = "Federal Gazette" if p["media"] in GAZETTES else "Newspapers"
-        if h < 0:
-            negative[key] += 1
-            continue
-        for lo, hi, label in bins:
-            if lo <= h < hi:
-                series[key][label] += 1
-    fig, ax = plt.subplots(figsize=(8, 3.6))
+        label = "before publication" if h < 0 else next(lab for lo, hi, lab in bins if lo <= h < hi)
+        counts[label] += 1
     labels = ["before publication"] + [b[2] for b in bins]
+    vals = [counts[label] for label in labels]
+    fig, ax = plt.subplots(figsize=(8, 3.6))
     x = range(len(labels))
-    bottom = [0] * len(labels)
-    for key, color in (("Federal Gazette", BLUE), ("Newspapers", ORANGE)):
-        vals = [negative[key]] + [series[key][b[2]] for b in bins]
-        ax.bar(x, vals, bottom=bottom, color=color, width=0.7, edgecolor="white", linewidth=1, label=key)
-        bottom = [b + v for b, v in zip(bottom, vals)]
-    for xi, total in zip(x, bottom):
-        ax.text(xi, total + 8, str(total), ha="center", va="bottom", fontsize=8, color=INK_2)
+    ax.bar(x, vals, color=[INK_3] + [BLUE] * len(bins), width=0.7)
+    for xi, v in zip(x, vals):
+        ax.text(xi, v + 8, str(v), ha="center", va="bottom", fontsize=8, color=INK_2)
     ax.set_xticks(list(x), labels, rotation=30, ha="right")
     ax.set_ylabel("Predictions")
     ax.grid(axis="x", visible=False)
-    ax.set_title(f"Horizon of the first-pipeline predictions with an expected outcome date (n={fmt_int(len(hs))})")
-    ax.legend(loc="upper right")
+    ax.set_title(f"Horizon of the first-pipeline predictions (n={fmt_int(len(hs))})")
     save(fig, "3_first_pipeline_horizon.png")
     hs.sort()
     summary["first_pipeline_horizon"] = {"n": len(hs), "median_days": statistics.median(hs),
-                                         "negative": sum(negative.values())}
+                                         "negative": counts["before publication"],
+                                         "bins": {label: counts[label] for label in labels}}
 
 
 def fig_extraction_yield(a, summary):
@@ -424,17 +429,20 @@ def fig_resolved_timeline(a, summary):
     ax.set_xlim(1795, 2025)
     ax.set_xlabel("Publication year of the prediction")
     ax.set_ylabel("Time until the evidence was printed")
-    notes = {"GDL-1915-09-30": "Panama Canal to reopen\n'today' (reopened Apr. 1916)",
-             "EXP-1984-09-27": "Hong Kong handed\nto China in 1997",
-             "depechetoulouse-1898-12-12": "Picquart to be\nreleased 'tonight'",
-             "oeuvre-1931-08-11": "Reichsbank cuts its\nrate to 10%"}
+    # Text positions (year, days) chosen by hand in empty areas of the plot.
+    notes = {"GDL-1915-09-30": ("Panama Canal to reopen 'today'\n(reopened in April 1916)", (1838, 1600)),
+             "EXP-1984-09-27": ("Hong Kong handed\nto China in 1997", (1932, 4200)),
+             "depechetoulouse-1898-12-12": ("Picquart to be released\n'tonight' (he was not)", (1846, 0.42)),
+             "oeuvre-1931-08-11": ("Reichsbank cuts its\nrate to 10% the next day", (1950, 0.42))}
     done = set()
     for x, y, o, p in points:
-        for prefix, text in notes.items():
+        for prefix, (text, xytext) in notes.items():
             if p["source_article_id"].startswith(prefix) and prefix not in done:
                 done.add(prefix)
-                ax.annotate(text, (x, y), xytext=(8, 6), textcoords="offset points", fontsize=7,
-                            color=INK_2, arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.6})
+                ax.annotate(text, (x, y), xytext=xytext, textcoords="data", fontsize=7, color=INK_2,
+                            va="center", arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.6,
+                                                     "shrinkA": 2, "shrinkB": 4})
+    ax.set_ylim(0.25, 12000)
     med = statistics.median(y for _, y, _, _ in points)
     ax.axhline(med, color=INK_3, lw=0.8)
     ax.text(2023, med * 1.12, f"median {med:g} days", fontsize=7, color=INK_2, ha="right")
@@ -463,48 +471,56 @@ def source_group(url):
 
 
 def fig_method_b(b, summary):
-    """7. Method B: resolution by source of the prediction, and which websites settled them."""
-    def src(media):
-        return "Federal Gazette" if media in GAZETTES else "Newspapers"
+    """7. Method B: resolution by source title of the prediction, and which websites settled them."""
+    names = {"Feuille Fédérale": "Feuille fédérale"}
+    size = Counter(p["media"] for p in b["processed"])
+    # Titles with at least 40 processed predictions get their own bar, the rest go to "Others".
+    main = [m for m, n in size.most_common() if n >= 40]
 
-    processed = Counter(src(p["media"]) for p in b["processed"])
+    def group(media):
+        return names.get(media, media) if media in main else "Others"
+
+    processed = Counter(group(p["media"]) for p in b["processed"])
     res = defaultdict(Counter)
     for r in b["resolved"]:
-        res[src(r["media"])][r["outcome"]] += 1
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.2), gridspec_kw={"wspace": 0.6, "width_ratios": [5, 4]})
+        res[group(r["media"])][r["outcome"]] += 1
+    order = [names.get(m, m) for m in main] + ["Others"]
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.6), gridspec_kw={"wspace": 0.6, "width_ratios": [5, 4]})
     ax = axes[0]
-    order = ["Federal Gazette", "Newspapers"]
-    ys = [1, 0]
+    ys = list(range(len(order)))[::-1]
     for yi, k in zip(ys, order):
         left = 0
         for outcome in ("true", "partly true", "false"):
             v = res[k][outcome] / processed[k]
-            ax.barh(yi, v, left=left, color=OUTCOME_COLORS[outcome], height=0.55, edgecolor="white",
+            ax.barh(yi, v, left=left, color=OUTCOME_COLORS[outcome], height=0.6, edgecolor="white",
                     linewidth=1, label=outcome if k == order[0] else None)
             left += v
-        bar_label(ax, left + 0.003, yi, f"{sum(res[k].values())} of {fmt_int(processed[k])}")
-    ax.set_yticks(ys, order)
+        bar_label(ax, left + 0.004, yi, f"{sum(res[k].values())} of {fmt_int(processed[k])}")
+    others = ", ".join(names.get(m, m) for m in size if m not in main)
+    ax.set_yticks(ys, [k + (" (Federal Gazette)" if k in ("Bundesblatt", "Feuille fédérale") else "")
+                       for k in order])
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    ax.set_xlim(0, 0.14)
+    ax.set_xlim(0, 0.30)
     ax.set_xlabel("Share of processed predictions resolved")
     ax.grid(axis="y", visible=False)
-    ax.legend(loc="upper right", fontsize=8, title="Outcome", title_fontsize=8)
-    ax.set_title("Resolved share, by source of the prediction", fontsize=9)
+    ax.legend(loc="lower right", fontsize=8, title="Outcome", title_fontsize=8)
+    ax.set_title("Resolved share, by title of the prediction", fontsize=9)
     ax = axes[1]
     groups = Counter(source_group(r["source_url"]) for r in b["resolved"])
-    order = [g for g, _ in groups.most_common()]
-    ys = list(range(len(order)))[::-1]
-    ax.barh(ys, [groups[g] for g in order], color=BLUE, height=0.6)
-    for yi, g in zip(ys, order):
+    gorder = [g for g, _ in groups.most_common()]
+    ys = list(range(len(gorder)))[::-1]
+    ax.barh(ys, [groups[g] for g in gorder], color=BLUE, height=0.6)
+    for yi, g in zip(ys, gorder):
         bar_label(ax, groups[g] + 0.4, yi, str(groups[g]))
-    ax.set_yticks(ys, order)
+    ax.set_yticks(ys, gorder)
     ax.set_xlabel("Resolved predictions")
     ax.grid(axis="y", visible=False)
     ax.set_title("Website cited as evidence", fontsize=9)
     fig.suptitle(f"Method B: {len(b['resolved'])} predictions settled by web search", x=0.125, ha="left",
-                 fontweight="bold", fontsize=10, y=1.04)
+                 fontweight="bold", fontsize=10, y=1.03)
     save(fig, "7_methodB_results.png")
-    summary["method_b"] = {"processed": dict(processed), "resolved": {k: dict(v) for k, v in res.items()},
+    summary["method_b"] = {"processed": dict(processed), "others": others,
+                           "resolved": {k: dict(v) for k, v in res.items()},
                            "source_groups": dict(groups),
                            "domains": dict(Counter(urlparse(r["source_url"]).netloc for r in b["resolved"]))}
 

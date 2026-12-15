@@ -6,6 +6,7 @@
       "Predictions extracted (gpt-6-luna)": 564,
       "Predictions passing the evaluator": 517,
       "Predictions with candidate articles": 510,
+      "Outcome resolved": 45,
       "resolved": {
         "true": 27,
         "false": 18
@@ -15,6 +16,7 @@
       "Predictions of the first pipeline": 3473,
       "Selected (verifiable, not 'certain')": 1717,
       "Processed with web search": 1100,
+      "Outcome resolved": 70,
       "resolved": {
         "false": 27,
         "true": 32,
@@ -76,7 +78,19 @@
   "first_pipeline_horizon": {
     "n": 1975,
     "median_days": 160,
-    "negative": 100
+    "negative": 100,
+    "bins": {
+      "before publication": 100,
+      "same day": 110,
+      "1 to 7 days": 246,
+      "8 days to 1 month": 178,
+      "1 to 3 months": 176,
+      "3 months to 1 year": 436,
+      "1 to 2 years": 236,
+      "2 to 5 years": 339,
+      "5 to 10 years": 108,
+      "over 10 years": 46
+    }
   },
   "method_a_yield": {
     "By period of publication": {
@@ -295,20 +309,40 @@
   ],
   "method_b": {
     "processed": {
-      "Newspapers": 230,
-      "Federal Gazette": 870
+      "L'Impartial": 54,
+      "Others": 81,
+      "Bundesblatt": 736,
+      "Feuille fédérale": 134,
+      "Gazette de Lausanne": 47,
+      "Journal de Genève": 48
     },
+    "others": "L'Express, d'Letzeburger Land, La Liberté, Confédéré, Solidarité, Freiburger Nachrichten",
     "resolved": {
-      "Newspapers": {
-        "false": 9,
-        "true": 12,
-        "partly true": 4
+      "L'Impartial": {
+        "false": 4,
+        "true": 3,
+        "partly true": 1
       },
-      "Federal Gazette": {
-        "false": 18,
+      "Others": {
+        "true": 7,
+        "false": 2,
+        "partly true": 2
+      },
+      "Bundesblatt": {
+        "false": 17,
         "true": 20,
-        "partly true": 7
-      }
+        "partly true": 6
+      },
+      "Gazette de Lausanne": {
+        "partly true": 1,
+        "false": 3,
+        "true": 2
+      },
+      "Feuille fédérale": {
+        "false": 1,
+        "partly true": 1
+      },
+      "Journal de Genève": {}
     },
     "source_groups": {
       "Grokipedia": 10,
