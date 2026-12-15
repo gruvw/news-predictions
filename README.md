@@ -26,6 +26,7 @@ Some experimentation files and field names predate this terminology and still us
 | `impresso-search/` | Method A, the final Impresso pipeline: sampling, extraction, evaluation and outcome verification in later Impresso newspapers. Results of the 1,000-article run in `1000-articles_run/`. See its README. |
 | `web-search/` | Method B: outcome verification by web search (`Web_Search_Resolution.py`), its input list of first-pipeline predictions (`Pred_sorted_by_dates.xlsx`) and the resolved predictions (`Resolutions_70.xlsx`). |
 | `analysis/` | Figures and summary numbers for the report (`make_figures.py`). See its README. |
+| `images/` | Diagrams and worked examples for the report (`make_images.py`). See its README. |
 | `documents/` | Prediction definition, statement types and topics, roadmap, midterm notes, and the reference sample sorted by where each outcome can be found. |
 | `exploration/` | Early experiments: keyword cue searches without a language model (`topics_first/`, `topics_second/`) and Impresso API tests (`impresso-api/`). |
 

@@ -42,14 +42,19 @@ METHOD_B_DIR = REPO / "web-search"
 METHOD_B_LAST_ROW = 1101
 GAZETTES = {"Bundesblatt", "Feuille Fédérale"}
 
-# Reference categorical palette (validated order, first three slots are safe all-pairs).
-BLUE, ORANGE, AQUA, YELLOW = "#2a78d6", "#eb6834", "#1baf7a", "#eda100"
-STAGE = "#86b6ef"  # lighter blue step for the intermediate stages
-INK, INK_2, INK_3, GRID = "#0b0b0b", "#52514e", "#8a8984", "#e6e5e0"
-OUTCOME_COLORS = {"true": BLUE, "partly true": AQUA, "false": ORANGE}
+# Material Design palette: Blue 600 and Red 600 with a Grey 400 middle (colour-blind safe).
+BLUE, RED, GREY = "#1E88E5", "#E53935", "#BDBDBD"  # Material Blue 600, Red 600, Grey 400
+STAGE = "#90CAF9"  # lighter blue step for the intermediate stages
+INK, INK_2, INK_3, GRID = "#212121", "#616161", "#9E9E9E", "#EEEEEE"
+OUTCOME_COLORS = {"true": BLUE, "partly true": GREY, "false": RED}
+
+
+def label_color(fill):
+    """Dark text on light fills (grey), white text on the saturated ones."""
+    return INK if fill == GREY else "white"
 
 plt.rcParams.update({
-    "font.family": "DejaVu Sans", "font.size": 9, "axes.titlesize": 10, "axes.titleweight": "bold",
+    "font.family": "Inter", "font.size": 10.5, "axes.titlesize": 11.5, "axes.titleweight": "bold",
     "axes.titlelocation": "left", "axes.edgecolor": INK_3, "axes.labelcolor": INK_2,
     "axes.linewidth": 0.6, "xtick.color": INK_2, "ytick.color": INK_2, "xtick.major.width": 0.6,
     "ytick.major.width": 0.6, "axes.spines.top": False, "axes.spines.right": False,
@@ -171,7 +176,7 @@ def pretty_category(c):
 
 
 def bar_label(ax, x, y, text, **kw):
-    ax.text(x, y, text, va="center", ha="left", fontsize=8, color=INK_2, **kw)
+    ax.text(x, y, text, va="center", ha="left", fontsize=9.5, color=INK_2, **kw)
 
 
 def save(fig, name):
@@ -227,17 +232,17 @@ def fig_funnel(a, b, summary):
             n = outcome.get(key, 0)
             ax.barh(0, n / total, left=left, color=OUTCOME_COLORS[key], height=0.8, edgecolor="white",
                     linewidth=1.5, label=key)
-            ax.text(left + n / total / 2, 0, str(n), ha="center", va="center", fontsize=8,
-                    color="white", fontweight="bold")
+            ax.text(left + n / total / 2, 0, str(n), ha="center", va="center", fontsize=9.5,
+                    color=label_color(OUTCOME_COLORS[key]), fontweight="bold")
             left += n / total
         ax.set_xlim(0, 1)
         ax.set_yticks([])
         ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-        ax.tick_params(axis="x", labelsize=7)
+        ax.tick_params(axis="x", labelsize=8.5)
         ax.grid(axis="y", visible=False)
         ax.spines["left"].set_visible(False)
-        ax.set_title(f"Outcome of the {total} resolved predictions", fontsize=9, fontweight="normal")
-        ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8, handlelength=1.2)
+        ax.set_title(f"Outcome of the {total} resolved predictions", fontsize=10.5, fontweight="normal")
+        ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=9.5, handlelength=1.2)
     save(fig, "1_pipeline_funnel.png")
     summary["funnel"] = {"method_a": dict(stages_a) | {"resolved": dict(out_a)},
                          "method_b": dict(stages_b) | {"resolved": dict(out_b)}}
@@ -246,9 +251,9 @@ def fig_funnel(a, b, summary):
 def fig_category_mix(first, a, summary):
     """2. Which topics the predictions are about, depending on how the articles were selected."""
     groups = [
-        ("First pipeline, Federal Gazette", [p["category"] for p in first if p["media"] in GAZETTES], BLUE),
-        ("First pipeline, newspapers", [p["category"] for p in first if p["media"] not in GAZETTES], ORANGE),
-        ("Method A (topic-neutral search)", [p["category"] for p in a["checked"]], AQUA),
+        ("First pipeline, Federal Gazette", [p["category"] for p in first if p["media"] in GAZETTES], GREY),
+        ("First pipeline, newspapers", [p["category"] for p in first if p["media"] not in GAZETTES], RED),
+        ("Method A (topic-neutral search)", [p["category"] for p in a["checked"]], BLUE),
     ]
     shares = {name: {c: n / len(cats) for c, n in Counter(cats).items()} for name, cats, _ in groups}
     cats = sorted({c for _, cs, _ in groups for c in cs},
@@ -292,9 +297,10 @@ def fig_horizon(first, summary):
     x = range(len(labels))
     ax.bar(x, vals, color=[INK_3] + [BLUE] * len(bins), width=0.7)
     for xi, v in zip(x, vals):
-        ax.text(xi, v + 8, str(v), ha="center", va="bottom", fontsize=8, color=INK_2)
+        ax.text(xi, v + 8, str(v), ha="center", va="bottom", fontsize=9.5, color=INK_2)
     ax.set_xticks(list(x), labels, rotation=30, ha="right")
     ax.set_ylabel("Predictions")
+    ax.set_ylim(0, max(vals) * 1.12)
     ax.grid(axis="x", visible=False)
     ax.set_title(f"Horizon of the first-pipeline predictions (n={fmt_int(len(hs))})")
     save(fig, "3_first_pipeline_horizon.png")
@@ -323,7 +329,7 @@ def fig_extraction_yield(a, summary):
               ("By language", lambda aid: lang[aid], lang_names)]
     fam = {x["article_id"]: x["seed_query_family"] for x in arts}
     lang = {x["article_id"]: x["language"] for x in arts}
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.6), sharey=True,
+    fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.8), sharey=True,
                              gridspec_kw={"width_ratios": [6, 4, 3], "wspace": 0.08})
     result = {}
     for ax, (title, key, names) in zip(axes, panels):
@@ -336,11 +342,11 @@ def fig_extraction_yield(a, summary):
         for i, g in enumerate(order):
             preds = sum(groups[g])
             ax.text(i, shares[i] + 0.01, f"{preds} pred.\n{len(groups[g])} art.", ha="center",
-                    va="bottom", fontsize=7, color=INK_2)
+                    va="bottom", fontsize=8.5, color=INK_2)
         ax.set_xticks(range(len(order)), [names[g] if names else g for g in order],
-                      fontsize=7 if names else 8, rotation=0 if names else 30,
+                      fontsize=8.5 if names else 8, rotation=0 if names else 30,
                       ha="center" if names else "right")
-        ax.set_title(title, fontsize=9)
+        ax.set_title(title, fontsize=10.5)
         ax.grid(axis="x", visible=False)
         result[title] = {g: {"articles": len(groups[g]), "with_prediction": sum(n > 0 for n in groups[g]),
                              "predictions": sum(groups[g])} for g in order}
@@ -348,7 +354,7 @@ def fig_extraction_yield(a, summary):
     axes[0].set_ylabel("Articles with at least one prediction")
     axes[0].set_ylim(0, 0.6)
     fig.suptitle("Method A: extraction yield of the 1'000 sampled articles", x=0.125, ha="left",
-                 fontweight="bold", fontsize=10, y=1.02)
+                 fontweight="bold", fontsize=11.5, y=1.02)
     save(fig, "4_methodA_extraction_yield.png")
     summary["method_a_yield"] = result
 
@@ -385,21 +391,21 @@ def fig_resolution_rates(a, summary):
         f = [fa[k] / tot[k] for k in order]
         ax.barh(ys, t, color=BLUE, height=0.6, edgecolor="white", linewidth=1,
                 label="resolved true")
-        ax.barh(ys, f, left=t, color=ORANGE, height=0.6, edgecolor="white", linewidth=1,
+        ax.barh(ys, f, left=t, color=RED, height=0.6, edgecolor="white", linewidth=1,
                 label="resolved false")
         for yi, k, ti, fi in zip(ys, order, t, f):
             bar_label(ax, ti + fi + 0.008, yi, f"{tr[k] + fa[k]} of {tot[k]}")
         ax.set_yticks(ys, [pretty_category(k) for k in order])
-        ax.set_title(title, fontsize=9)
+        ax.set_title(title, fontsize=10.5)
         ax.grid(axis="y", visible=False)
         result[title] = {k: {"checked": tot[k], "true": tr[k], "false": fa[k]} for k in order}
     axes[0].xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     axes[0].set_xlim(0, 0.24)
     for ax in axes:
         ax.set_xlabel("Share of checked predictions")
-    axes[2].legend(loc="lower right", fontsize=8)
+    axes[0].legend(loc="lower right", fontsize=9.5)
     fig.suptitle(f"Method A: predictions settled by later Impresso newspapers (n={len(outs)})",
-                 x=0.125, ha="left", fontweight="bold", fontsize=10, y=1.03)
+                 x=0.125, ha="left", fontweight="bold", fontsize=11.5, y=1.03)
     save(fig, "5_methodA_resolution_rates.png")
     summary["method_a_resolution"] = result
     summary["method_a_status"] = dict(Counter(o["status"] for o in outs))
@@ -417,7 +423,7 @@ def fig_resolved_timeline(a, summary):
         lag = (date.fromisoformat(o["outcome_date"]) - d0).days
         points.append((d0.year + d0.timetuple().tm_yday / 366, max(lag, 1), bool(o["outcome"]), p))
     fig, ax = plt.subplots(figsize=(9, 4))
-    for outcome, color, marker, label in ((True, BLUE, "o", "true"), (False, ORANGE, "^", "false")):
+    for outcome, color, marker, label in ((True, BLUE, "o", "true"), (False, RED, "^", "false")):
         xs = [x for x, _, o, _ in points if o == outcome]
         ys = [y for _, y, o, _ in points if o == outcome]
         ax.scatter(xs, ys, s=38, color=color, marker=marker, edgecolors="white", linewidths=1,
@@ -439,14 +445,14 @@ def fig_resolved_timeline(a, summary):
         for prefix, (text, xytext) in notes.items():
             if p["source_article_id"].startswith(prefix) and prefix not in done:
                 done.add(prefix)
-                ax.annotate(text, (x, y), xytext=xytext, textcoords="data", fontsize=7, color=INK_2,
+                ax.annotate(text, (x, y), xytext=xytext, textcoords="data", fontsize=8.5, color=INK_2,
                             va="center", arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.6,
                                                      "shrinkA": 2, "shrinkB": 4})
     ax.set_ylim(0.25, 12000)
     med = statistics.median(y for _, y, _, _ in points)
     ax.axhline(med, color=INK_3, lw=0.8)
-    ax.text(2023, med * 1.12, f"median {med:g} days", fontsize=7, color=INK_2, ha="right")
-    ax.legend(loc="upper left", title="Outcome", title_fontsize=8, fontsize=8)
+    ax.text(2023, med * 1.12, f"median {med:g} days", fontsize=8.5, color=INK_2, ha="right")
+    ax.legend(loc="upper left", title="Outcome", title_fontsize=9.5, fontsize=9.5)
     ax.set_title(f"Method A: the {len(points)} resolved predictions")
     save(fig, "6_methodA_resolved_timeline.png")
     summary["method_a_lag_days"] = sorted(y for _, y, _, _ in points)
@@ -503,8 +509,8 @@ def fig_method_b(b, summary):
     ax.set_xlim(0, 0.30)
     ax.set_xlabel("Share of processed predictions resolved")
     ax.grid(axis="y", visible=False)
-    ax.legend(loc="lower right", fontsize=8, title="Outcome", title_fontsize=8)
-    ax.set_title("Resolved share, by title of the prediction", fontsize=9)
+    ax.legend(loc="upper right", fontsize=9.5, title="Outcome", title_fontsize=9.5)
+    ax.set_title("Resolved share, by title of the prediction", fontsize=10.5)
     ax = axes[1]
     groups = Counter(source_group(r["source_url"]) for r in b["resolved"])
     gorder = [g for g, _ in groups.most_common()]
@@ -515,9 +521,9 @@ def fig_method_b(b, summary):
     ax.set_yticks(ys, gorder)
     ax.set_xlabel("Resolved predictions")
     ax.grid(axis="y", visible=False)
-    ax.set_title("Website cited as evidence", fontsize=9)
+    ax.set_title("Website cited as evidence", fontsize=10.5)
     fig.suptitle(f"Method B: {len(b['resolved'])} predictions settled by web search", x=0.125, ha="left",
-                 fontweight="bold", fontsize=10, y=1.03)
+                 fontweight="bold", fontsize=11.5, y=1.03)
     save(fig, "7_methodB_results.png")
     summary["method_b"] = {"processed": dict(processed), "others": others,
                            "resolved": {k: dict(v) for k, v in res.items()},
@@ -546,10 +552,10 @@ def fig_accuracy_by_confidence(a, b, summary):
                     linewidth=1.5, label=outcome if yi in (5.6, 1.6) and (outcome != "partly true" or yi == 1.6)
                     else None)
             if c[outcome]:
-                ax.text(left + v / 2, yi, str(c[outcome]), ha="center", va="center", fontsize=8,
-                        color="white", fontweight="bold")
+                ax.text(left + v / 2, yi, str(c[outcome]), ha="center", va="center", fontsize=9.5,
+                        color=label_color(OUTCOME_COLORS[outcome]), fontweight="bold")
             left += v
-        ax.text(1.01, yi, f"n={n}", va="center", fontsize=8, color=INK_2)
+        ax.text(1.01, yi, f"n={n}", va="center", fontsize=9.5, color=INK_2)
     ax.set_yticks(ys, [f"{m}: {c}" for m, c, _ in rows])
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.set_xlim(0, 1)
@@ -559,7 +565,7 @@ def fig_accuracy_by_confidence(a, b, summary):
     uniq = dict(zip(labels, handles))
     ax.legend([uniq[k] for k in ("true", "partly true", "false") if k in uniq],
               [k for k in ("true", "partly true", "false") if k in uniq],
-              loc="upper center", bbox_to_anchor=(0.5, -0.25), ncol=3, fontsize=8)
+              loc="upper center", bbox_to_anchor=(0.5, -0.25), ncol=3, fontsize=9.5)
     ax.set_title("Outcome of resolved predictions by the confidence stated in the article")
     save(fig, "8_accuracy_by_confidence.png")
     summary["accuracy_by_confidence"] = {f"{m}: {c}": dict(cnt) for m, c, cnt in rows}
