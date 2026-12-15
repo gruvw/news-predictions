@@ -37,6 +37,9 @@ from pathlib import Path
 
 from impresso import connect
 
+# The seed queries are shared with the final pipeline and live in outcome-oriented-lite/.
+SEEDS = Path(__file__).resolve().parent.parent / "outcome-oriented-lite" / "impresso_prediction_seed_queries.py"
+sys.path.insert(0, str(SEEDS.parent))
 from impresso_prediction_seed_queries import iter_queries
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -118,8 +121,7 @@ def main():
     round_dir = OUTPUT / "rounds" / round_id
     round_dir.mkdir(parents=True)
     # Keep the exact seed definitions used, even if they change in a later round.
-    shutil.copyfile(Path(__file__).with_name("impresso_prediction_seed_queries.py"),
-                    round_dir / "seed_queries.py")
+    shutil.copyfile(SEEDS, round_dir / "seed_queries.py")
     settings = dict(languages=LANGUAGES, articles_per_query=ARTICLES_PER_QUERY,
                     page_size=PAGE_SIZE, result_window=RESULT_WINDOW,
                     max_pages_per_query=MAX_PAGES_PER_QUERY, random_seed=args.seed,

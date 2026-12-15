@@ -110,7 +110,7 @@ Once review is complete, request application of the reviewed cues (for example,
 "Apply the accepted cues from extraction_v2 and summarize query quality"). That is
 a separate step: inspect linked prediction decisions and article notes, exclude
 unavailable articles from precision denominators, and edit the active
-[seed-query file](./impresso_prediction_seed_queries.py) with approved changes.
+[seed-query file](../outcome-oriented-lite/impresso_prediction_seed_queries.py) with approved changes.
 Keep the original round snapshots unchanged. Then download a new small round with
 those queries and evaluate its additional yield. If the extraction prompt needs
 fixing, make those changes and validate another pilot before continuing at scale.
@@ -163,7 +163,7 @@ current seed vocabulary when CSVs are exported.
    suggest a useful new combination. Case-insensitive string comparison is only
    a convenience, not a semantic novelty check.
 3. Add approved operands to the appropriate vocabulary in
-   [impresso_prediction_seed_queries.py](./impresso_prediction_seed_queries.py).
+   [impresso_prediction_seed_queries.py](../outcome-oriented-lite/impresso_prediction_seed_queries.py).
    Test novel AND/OR combinations as separate, uniquely named query families.
    Start broad cues such as modals in combination with temporal/forecast frames.
    Keep the previous retrieval round's `seed_queries.py` snapshot unchanged.

@@ -191,11 +191,12 @@ minimal code bundle, preserve this structure:
 ```text
 project/
   impresso_quota.py
+  outcome-oriented-lite/
+    impresso_prediction_seed_queries.py
   outcome-oriented/
     prediction_experiment.py
     extract_sample_predictions.py
     download_articles.py
-    impresso_prediction_seed_queries.py
     target_predictions_def.md
     requirements.txt
     .env.example

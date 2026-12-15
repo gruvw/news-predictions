@@ -1,0 +1,381 @@
+{
+  "funnel": {
+    "method_a": {
+      "Articles sampled from Impresso": 1000,
+      "Articles with at least one prediction": 305,
+      "Predictions extracted (gpt-6-luna)": 564,
+      "Predictions passing the evaluator": 517,
+      "Predictions with candidate articles": 510,
+      "resolved": {
+        "true": 27,
+        "false": 18
+      }
+    },
+    "method_b": {
+      "Predictions of the first pipeline": 3473,
+      "Selected (verifiable, not 'certain')": 1717,
+      "Processed with web search": 1100,
+      "resolved": {
+        "false": 27,
+        "true": 32,
+        "partly true": 11
+      }
+    }
+  },
+  "category_shares": {
+    "First pipeline, Federal Gazette": {
+      "political": 0.322,
+      "justice": 0.038,
+      "economical": 0.231,
+      "infrastructure": 0.131,
+      "other": 0.021,
+      "business": 0.067,
+      "security": 0.093,
+      "science_technology": 0.019,
+      "environmental": 0.031,
+      "education": 0.021,
+      "health": 0.013,
+      "energy": 0.011,
+      "entertainment_leisure": 0.0
+    },
+    "First pipeline, newspapers": {
+      "sport_events": 0.294,
+      "economical": 0.132,
+      "political": 0.168,
+      "environmental": 0.076,
+      "other": 0.04,
+      "infrastructure": 0.088,
+      "security": 0.011,
+      "education": 0.026,
+      "business": 0.074,
+      "justice": 0.016,
+      "health": 0.025,
+      "energy": 0.02,
+      "science_technology": 0.01,
+      "entertainment_leisure": 0.02,
+      "celebrity": 0.002
+    },
+    "Method A (topic-neutral search)": {
+      "political": 0.29,
+      "justice": 0.035,
+      "environmental": 0.193,
+      "infrastructure": 0.048,
+      "education": 0.014,
+      "other": 0.037,
+      "business": 0.043,
+      "economical": 0.174,
+      "sport_events": 0.06,
+      "security": 0.052,
+      "celebrity": 0.01,
+      "entertainment_leisure": 0.012,
+      "science_technology": 0.021,
+      "energy": 0.01,
+      "health": 0.002
+    }
+  },
+  "first_pipeline_horizon": {
+    "n": 1975,
+    "median_days": 160,
+    "negative": 100
+  },
+  "method_a_yield": {
+    "By period of publication": {
+      "1760-1799": {
+        "articles": 56,
+        "with_prediction": 9,
+        "predictions": 13
+      },
+      "1800-1849": {
+        "articles": 214,
+        "with_prediction": 51,
+        "predictions": 65
+      },
+      "1850-1899": {
+        "articles": 214,
+        "with_prediction": 47,
+        "predictions": 62
+      },
+      "1900-1949": {
+        "articles": 214,
+        "with_prediction": 70,
+        "predictions": 122
+      },
+      "1950-1999": {
+        "articles": 213,
+        "with_prediction": 90,
+        "predictions": 237
+      },
+      "2000-2021": {
+        "articles": 89,
+        "with_prediction": 38,
+        "predictions": 65
+      }
+    },
+    "By search cue family": {
+      "forecast_frame": {
+        "articles": 247,
+        "with_prediction": 54,
+        "predictions": 129
+      },
+      "likelihood_and_future": {
+        "articles": 244,
+        "with_prediction": 93,
+        "predictions": 172
+      },
+      "long_horizon": {
+        "articles": 245,
+        "with_prediction": 51,
+        "predictions": 81
+      },
+      "modal_or_future_form_and_calendar": {
+        "articles": 264,
+        "with_prediction": 107,
+        "predictions": 182
+      }
+    },
+    "By language": {
+      "fr": {
+        "articles": 374,
+        "with_prediction": 155,
+        "predictions": 269
+      },
+      "de": {
+        "articles": 326,
+        "with_prediction": 77,
+        "predictions": 177
+      },
+      "en": {
+        "articles": 300,
+        "with_prediction": 73,
+        "predictions": 118
+      }
+    }
+  },
+  "method_a_resolution": {
+    "By verifiability label": {
+      "likely": {
+        "checked": 360,
+        "true": 26,
+        "false": 18
+      },
+      "possible": {
+        "checked": 148,
+        "true": 1,
+        "false": 0
+      },
+      "unlikely": {
+        "checked": 9,
+        "true": 0,
+        "false": 0
+      }
+    },
+    "By category": {
+      "political": {
+        "checked": 150,
+        "true": 16,
+        "false": 9
+      },
+      "environmental": {
+        "checked": 100,
+        "true": 1,
+        "false": 0
+      },
+      "economical": {
+        "checked": 90,
+        "true": 4,
+        "false": 1
+      },
+      "sport_events": {
+        "checked": 31,
+        "true": 3,
+        "false": 3
+      },
+      "security": {
+        "checked": 27,
+        "true": 0,
+        "false": 0
+      },
+      "infrastructure": {
+        "checked": 25,
+        "true": 0,
+        "false": 1
+      },
+      "others": {
+        "checked": 94,
+        "true": 3,
+        "false": 4
+      }
+    },
+    "By period of publication": {
+      "before 1850": {
+        "checked": 71,
+        "true": 3,
+        "false": 3
+      },
+      "1850-1899": {
+        "checked": 56,
+        "true": 1,
+        "false": 4
+      },
+      "1900-1949": {
+        "checked": 111,
+        "true": 8,
+        "false": 6
+      },
+      "1950-1999": {
+        "checked": 221,
+        "true": 13,
+        "false": 4
+      },
+      "2000-2021": {
+        "checked": 58,
+        "true": 2,
+        "false": 1
+      }
+    }
+  },
+  "method_a_status": {
+    "inconclusive": 465,
+    "resolved": 45,
+    "no_candidates": 7
+  },
+  "method_a_reason": {
+    "insufficient_evidence": 432,
+    "resolved": 45,
+    "outcome_mismatch": 27,
+    "no_candidates": 7,
+    "invalid_citation": 6
+  },
+  "method_a_lag_days": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    3,
+    4,
+    4,
+    5,
+    7,
+    9,
+    9,
+    12,
+    14,
+    15,
+    16,
+    20,
+    21,
+    21,
+    24,
+    24,
+    31,
+    39,
+    39,
+    52,
+    67,
+    130,
+    161,
+    174,
+    187,
+    199,
+    215,
+    223,
+    357,
+    364,
+    396,
+    462,
+    508,
+    719,
+    889,
+    4660
+  ],
+  "method_b": {
+    "processed": {
+      "Newspapers": 230,
+      "Federal Gazette": 870
+    },
+    "resolved": {
+      "Newspapers": {
+        "false": 9,
+        "true": 12,
+        "partly true": 4
+      },
+      "Federal Gazette": {
+        "false": 18,
+        "true": 20,
+        "partly true": 7
+      }
+    },
+    "source_groups": {
+      "Grokipedia": 10,
+      "other websites": 10,
+      "news media": 6,
+      "Wikipedia": 23,
+      "official and legal texts": 13,
+      "no usable link": 2,
+      "Swissvotes, Année politique": 6
+    },
+    "domains": {
+      "grokipedia.com": 10,
+      "restructuring.ra.kroll.com": 1,
+      "www.arcinfo.ch": 1,
+      "www.20min.ch": 1,
+      "en.wikipedia.org": 14,
+      "fr.wikipedia.org": 3,
+      "www.legifrance.gouv.fr": 1,
+      "solidarites.ch": 1,
+      "www.swissinfo.ch": 1,
+      "ws-old.parlament.ch": 1,
+      "www.admin.ch": 4,
+      "www.ekah.admin.ch": 1,
+      "de.wikipedia.org": 6,
+      "": 2,
+      "lex.weblaw.ch": 2,
+      "www.parlament.ch": 1,
+      "www.humanite.fr": 1,
+      "www.lemonde.fr": 1,
+      "fatih.ai": 1,
+      "europeancourt.org": 1,
+      "lex.bister.li": 1,
+      "anneepolitique.swiss": 1,
+      "geostarna.com": 1,
+      "www.miga.org": 1,
+      "books.google.com": 1,
+      "cenfa.org": 1,
+      "www.flickr.com": 1,
+      "www.lexaris.de": 1,
+      "www.icrc.org": 1,
+      "www.nrc.nl": 1,
+      "swissvotes.ch": 5,
+      "www.estv.admin.ch": 1
+    }
+  },
+  "accuracy_by_confidence": {
+    "Method A: certain": {
+      "true": 15,
+      "false": 9
+    },
+    "Method A: likely": {
+      "true": 7,
+      "false": 8
+    },
+    "Method A: possible": {
+      "false": 1,
+      "true": 4
+    },
+    "Method B: likely": {
+      "true": 31,
+      "false": 19,
+      "partly true": 9
+    },
+    "Method B: possible": {
+      "false": 7,
+      "partly true": 2,
+      "true": 1
+    }
+  }
+}
