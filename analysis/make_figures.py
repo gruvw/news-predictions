@@ -438,19 +438,21 @@ def fig_resolved_timeline(a, summary):
     ax.set_xlabel("Publication year of the prediction")
     ax.set_ylabel("Time until the evidence was printed")
     # Text positions (year, days) chosen by hand in empty areas of the plot.
-    notes = {"GDL-1915-09-30": ("Panama Canal to reopen 'today'\n(reopened in April 1916)", (1838, 1600)),
-             "EXP-1984-09-27": ("Hong Kong handed\nto China in 1997", (1932, 4200)),
-             "depechetoulouse-1898-12-12": ("Picquart to be released\n'tonight' (he was not)", (1846, 0.42)),
-             "oeuvre-1931-08-11": ("Reichsbank cuts its\nrate to 10% the next day", (1950, 0.42))}
+    # (text, text position (year, days), horizontal alignment), placed in empty areas of the plot.
+    notes = {"GDL-1915-09-30": ("Panama Canal to reopen 'today'\n(reopened in April 1916)", (1838, 1600), "left"),
+             "EXP-1984-09-27": ("Hong Kong handed\nto China in 1997", (1932, 4200), "left"),
+             "depechetoulouse-1898-12-12": ("Picquart to be released\n'tonight' (he was not)", (1895, 1.65),
+                                            "right"),
+             "oeuvre-1931-08-11": ("Reichsbank cuts its\nrate to 10% the next day", (1944, 1.9), "left")}
     done = set()
     for x, y, o, p in points:
-        for prefix, (text, xytext) in notes.items():
+        for prefix, (text, xytext, ha) in notes.items():
             if p["source_article_id"].startswith(prefix) and prefix not in done:
                 done.add(prefix)
                 ax.annotate(text, (x, y), xytext=xytext, textcoords="data", fontsize=8.5, color=INK_2,
-                            va="center", arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.6,
+                            va="center", ha=ha, arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.6,
                                                      "shrinkA": 2, "shrinkB": 4})
-    ax.set_ylim(0.25, 12000)
+    ax.set_ylim(0.6, 12000)
     med = statistics.median(y for _, y, _, _ in points)
     ax.axhline(med, color=INK_3, lw=0.8)
     ax.text(2023, med * 1.12, f"median {med:g} days", fontsize=8.5, color=INK_2, ha="right")
