@@ -198,9 +198,11 @@ def canvas(width, height):
 
 
 def save(fig, name):
-    fig.savefig(HERE / name)
+    """Save under the wiki upload name, e.g. 3_final_pipeline.png -> PSHP_img3_final_pipeline.png."""
+    path = HERE / f"PSHP_img{name}"
+    fig.savefig(path)
     plt.close(fig)
-    print("wrote", HERE / name)
+    print("wrote", path)
 
 
 # ------------------------------------------------------------------ images

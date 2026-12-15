@@ -11,14 +11,14 @@ It only reads the result files and writes to `analysis/figures/`:
 
 | Figure | Content | Data |
 | --- | --- | --- |
-| `1_pipeline_funnel.png` | Articles and predictions left at each step of method A and method B | both methods |
-| `2_category_mix.png` | Share of predictions by category: first pipeline (Federal Gazette vs newspapers) and method A | `llm-extraction/`, method A |
-| `3_first_pipeline_horizon.png` | Horizon of the first-pipeline predictions (the input of method B) | `llm-extraction/` |
-| `4_methodA_extraction_yield.png` | Share of sampled articles with at least one prediction, by period, cue family and language | method A |
-| `5_methodA_resolution_rates.png` | Share of checked predictions resolved true or false, by verifiability label, category and period | method A |
-| `6_methodA_resolved_timeline.png` | Each resolved prediction: publication year and time until the evidence was printed | method A |
-| `7_methodB_results.png` | Resolved share for Federal Gazette vs newspaper predictions, and websites cited as evidence | method B |
-| `8_accuracy_by_confidence.png` | Outcome of resolved predictions by the confidence stated in the article | both methods |
+| `PSHP_fig1_pipeline_funnel.png` | Articles and predictions left at each step of method A and method B | both methods |
+| `PSHP_fig2_category_mix.png` | Share of predictions by category: first pipeline (Federal Gazette vs newspapers) and method A | `llm-extraction/`, method A |
+| `PSHP_fig3_first_pipeline_horizon.png` | Horizon of the first-pipeline predictions (the input of method B) | `llm-extraction/` |
+| `PSHP_fig4_methodA_extraction_yield.png` | Share of sampled articles with at least one prediction, by period, cue family and language | method A |
+| `PSHP_fig5_methodA_resolution_rates.png` | Share of checked predictions resolved true or false, by verifiability label, category and period | method A |
+| `PSHP_fig6_methodA_resolved_timeline.png` | Each resolved prediction: publication year and time until the evidence was printed | method A |
+| `PSHP_fig7_methodB_results.png` | Resolved share for Federal Gazette vs newspaper predictions, and websites cited as evidence | method B |
+| `PSHP_fig8_accuracy_by_confidence.png` | Outcome of resolved predictions by the confidence stated in the article | both methods |
 
 `figures/summary.json` holds the counts behind the figures.
 

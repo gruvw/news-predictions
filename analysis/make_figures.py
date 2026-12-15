@@ -180,10 +180,12 @@ def bar_label(ax, x, y, text, **kw):
 
 
 def save(fig, name):
+    """Save under the wiki upload name, e.g. 1_pipeline_funnel.png -> PSHP_fig1_pipeline_funnel.png."""
     OUT.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT / name)
+    path = OUT / f"PSHP_fig{name}"
+    fig.savefig(path)
     plt.close(fig)
-    print("wrote", OUT / name)
+    print("wrote", path)
 
 
 # ---------------------------------------------------------------- figures
