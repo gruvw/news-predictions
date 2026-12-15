@@ -3,6 +3,8 @@
 Predictive statements in the historical press: EPFL DH-405 (Foundations of Digital Humanities)
 student project, autumn 2026, by Lucas Jung, Moritz Friedrich and Samuel Zimmermann.
 
+Find the full project report, with methods, results and examples, in the wiki article [Predictive Statements in the Historical Press](https://fdh.epfl.ch/index.php/Predictive_Statements_in_the_Historical_Press).
+
 We extract predictions from digitised historical newspapers of the [Impresso](https://impresso-project.ch/)
 corpus, rewrite each one as a dated, self-contained English statement (normalization), and look for
 evidence of what actually happened (outcome verification), either in later Impresso newspapers
