@@ -205,7 +205,7 @@ def fig_funnel(a, b, summary):
                 ("Outcome resolved", sum(out_a.values()))]
     stages_b = [("Predictions of the first pipeline", 3473),
                 ("Selected (verifiable, not 'certain')", len(b["selected"])),
-                ("Processed with web search", len(b["processed"])),
+                ("In the web search run", len(b["processed"])),
                 ("Outcome resolved", sum(out_b.values()))]
     fig, axes = plt.subplots(2, 2, figsize=(10.5, 4.6),
                              gridspec_kw={"wspace": 0.95, "hspace": 0.6, "height_ratios": [5, 1]})
@@ -511,7 +511,7 @@ def fig_method_b(b, summary):
                        for k in order])
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.set_xlim(0, 0.30)
-    ax.set_xlabel("Share of processed predictions resolved")
+    ax.set_xlabel("Share of predictions in the run resolved")
     ax.grid(axis="y", visible=False)
     ax.legend(loc="upper right", fontsize=9.5, title="Outcome", title_fontsize=9.5)
     ax.set_title("Resolved share, by title of the prediction", fontsize=10.5)

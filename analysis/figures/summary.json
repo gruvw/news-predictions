@@ -15,7 +15,7 @@
     "method_b": {
       "Predictions of the first pipeline": 3473,
       "Selected (verifiable, not 'certain')": 1717,
-      "Processed with web search": 1100,
+      "In the web search run": 1100,
       "Outcome resolved": 70,
       "resolved": {
         "false": 27,
